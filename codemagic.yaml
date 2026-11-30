@@ -1,0 +1,22 @@
+workflows:
+  ios-prototype:
+    name: CrossReveal unsigned iOS prototype
+    max_build_duration: 30
+    environment:
+      node: 22
+      xcode: latest
+    scripts:
+      - name: Prepare bundled web game
+        script: |
+          mkdir -p www
+          cp ./*.html ./*.js www/
+          npm init -y
+          npm install --save-exact @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
+          npx cap init CrossReveal com.togihill.crossreveal --web-dir www
+          npx cap add ios
+          npx cap sync ios
+      - name: Compile unsigned iOS app
+        script: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+    artifacts:
+      - build/Build/Products/Release-iphonesimulator/*.app
