@@ -21,6 +21,33 @@
     let pending = false;
     let restingHeight = window.innerHeight;
     let lastFocused = null;
+    let scrollTimer = null;
+    let keyboardOpen = false;
+    // Auto-advancing between letters should not trigger Safari's own focus scrolling.
+    for (const input of grid.querySelectorAll('input')) {
+      const focus = input.focus.bind(input);
+      input.focus = function(options) {
+        const previous = document.activeElement;
+        if (keyboardOpen && previous && previous.matches('input') && grid.contains(previous)) {
+          focus({...options, preventScroll:true});
+        } else focus(options);
+      };
+    }
+    function ensureVisible() {
+      scrollTimer = null;
+      const active = document.activeElement;
+      if (!keyboardOpen || !active || !grid.contains(active)) return;
+      const cell = active.getBoundingClientRect();
+      const bottom = vv.offsetTop + vv.height - bar.offsetHeight - 12;
+      const top = vv.offsetTop + 8;
+      // Only nudge if a square is actually obscured; leave nearby letters alone.
+      if (cell.bottom > bottom + 4) window.scrollBy(0, cell.bottom - bottom + 24);
+      else if (cell.top < top - 4) window.scrollBy(0, cell.top - top - 16);
+    }
+    function scheduleVisibilityCheck() {
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(ensureVisible, 120);
+    }
     function refresh() {
       pending = false;
       const active = document.activeElement;
@@ -31,31 +58,30 @@
         bar.style.display = 'none';
         spacer.style.display = 'none';
         lastFocused = null;
+        keyboardOpen = false;
+        clearTimeout(scrollTimer);
         return;
       }
-      bar.textContent = clue.textContent;
+      if (bar.textContent !== clue.textContent) bar.textContent = clue.textContent;
       bar.style.display = 'block';
-      bar.style.left = (vv.pageLeft + 8) + 'px';
       bar.style.width = Math.min(604, Math.max(0, vv.width - 16)) + 'px';
       bar.style.left = (vv.pageLeft + (vv.width - bar.offsetWidth) / 2) + 'px';
       const height = bar.offsetHeight;
       bar.style.top = (vv.pageTop + vv.height - height - 6) + 'px';
       spacer.style.display = 'block';
-      spacer.style.height = (Math.max(0, window.innerHeight - vv.height) + height + 16) + 'px';
-      // Keep the selected cell clear of the clue strip when switching letters.
+      if (!keyboardOpen) {
+        keyboardOpen = true;
+        spacer.style.height = (Math.max(0, window.innerHeight - vv.height) + height + 32) + 'px';
+      }
       if (lastFocused !== active) {
         lastFocused = active;
-        const cell = active.getBoundingClientRect();
-        const visibleBottom = vv.offsetTop + vv.height - height - 12;
-        const visibleTop = vv.offsetTop + 8;
-        if (cell.bottom > visibleBottom) window.scrollBy(0, cell.bottom - visibleBottom);
-        else if (cell.top < visibleTop) window.scrollBy(0, cell.top - visibleTop);
+        scheduleVisibilityCheck();
       }
     }
     function queue() {
       if (!pending) { pending = true; requestAnimationFrame(refresh); }
     }
-    vv.addEventListener('resize', () => { lastFocused = null; queue(); });
+    vv.addEventListener('resize', () => { queue(); if (keyboardOpen) scheduleVisibilityCheck(); });
     vv.addEventListener('scroll', queue);
     window.addEventListener('scroll', queue, {passive:true});
     window.addEventListener('resize', queue);
