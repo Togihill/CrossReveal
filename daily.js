@@ -4,6 +4,25 @@
   function init() {
     const clue = document.getElementById('activeClue');
     const grid = document.getElementById('grid');
+    // Place the existing hint control beside the puzzle heading, without adding a row.
+    const reveal = document.getElementById('reveal');
+    const top = grid && grid.previousElementSibling;
+    if (reveal && top && top.classList.contains('top') && reveal.parentElement !== top) {
+      const title = top.querySelector('b');
+      const controls = top.lastElementChild;
+      if (title && controls) {
+        top.style.gap = '6px';
+        title.style.minWidth = '0';
+        title.style.flex = '1 1 auto';
+        controls.style.flexShrink = '0';
+        reveal.style.cssText = 'flex:0 0 auto;padding:7px 8px;font-size:12px;line-height:1.15;white-space:nowrap;min-height:34px';
+        top.insertBefore(reveal, controls);
+        // Keep the selected letter focused when tapping Reveal while typing.
+        reveal.addEventListener('pointerdown', event => {
+          if (event.button === 0 && grid.contains(document.activeElement)) event.preventDefault();
+        });
+      }
+    }
     const vv = window.visualViewport;
     if (!clue || !grid || !vv || document.getElementById('crKeyboardClue')) return;
     const bar = document.createElement('div');
