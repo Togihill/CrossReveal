@@ -60,6 +60,12 @@ workflows:
           sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/App/App.xcodeproj/project.pbxproj
           sed -i '' "s/platform :ios, '14.0'/platform :ios, '15.0'/g" ios/App/Podfile
           npx cap sync ios
+          # CocoaPods dependencies also need the Xcode 27 minimum iOS target.
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 14\.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/App/Pods/Pods.xcodeproj/project.pbxproj
+          if grep -q 'IPHONEOS_DEPLOYMENT_TARGET = 14\.0;' ios/App/Pods/Pods.xcodeproj/project.pbxproj; then
+            echo "Unsupported iOS 14 deployment target remains in Pods" >&2
+            exit 1
+          fi
       - name: Apply signing profiles
         script: xcode-project use-profiles
       - name: Set unique build number
