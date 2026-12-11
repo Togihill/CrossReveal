@@ -17,12 +17,17 @@ workflows:
           test -f www/keyboard-clue.js
           test -f www/practice.js
           npm init -y
-          npm install --save-exact @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
+          npm install --save-exact @capacitor/core@8.5.3 @capacitor/cli@8.5.3 @capacitor/ios@8.5.3
           npx cap init CrossReveal com.togihill.crossreveal --web-dir www
-          npx cap add ios
+          npx cap add ios --packagemanager CocoaPods
           sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/App/App.xcodeproj/project.pbxproj
           sed -i '' "s/platform :ios, '14.0'/platform :ios, '15.0'/g" ios/App/Podfile
           npx cap sync ios
+          # iOS 27 requires the scene lifecycle in the generated native template.
+          test -f ios/App/App/SceneDelegate.swift
+          /usr/libexec/PlistBuddy -c 'Print :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName' ios/App/App/Info.plist
+          grep -q 'configurationForConnecting' ios/App/App/AppDelegate.swift
+          grep -q 'SceneDelegate.swift' ios/App/App.xcodeproj/project.pbxproj
       - name: Compile unsigned iOS app
         script: |
           set -euo pipefail
@@ -54,12 +59,17 @@ workflows:
           test -f www/practice.js
           for script in www/*.js; do node --check "$script"; done
           npm init -y
-          npm install --save-exact @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
+          npm install --save-exact @capacitor/core@8.5.3 @capacitor/cli@8.5.3 @capacitor/ios@8.5.3
           npx cap init CrossReveal com.togihill.crossreveal --web-dir www
-          npx cap add ios
+          npx cap add ios --packagemanager CocoaPods
           sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/App/App.xcodeproj/project.pbxproj
           sed -i '' "s/platform :ios, '14.0'/platform :ios, '15.0'/g" ios/App/Podfile
           npx cap sync ios
+          # iOS 27 requires the scene lifecycle in the generated native template.
+          test -f ios/App/App/SceneDelegate.swift
+          /usr/libexec/PlistBuddy -c 'Print :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName' ios/App/App/Info.plist
+          grep -q 'configurationForConnecting' ios/App/App/AppDelegate.swift
+          grep -q 'SceneDelegate.swift' ios/App/App.xcodeproj/project.pbxproj
           # CocoaPods dependencies also need the Xcode 27 minimum iOS target.
           sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 14\.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/App/Pods/Pods.xcodeproj/project.pbxproj
           if grep -q 'IPHONEOS_DEPLOYMENT_TARGET = 14\.0;' ios/App/Pods/Pods.xcodeproj/project.pbxproj; then
