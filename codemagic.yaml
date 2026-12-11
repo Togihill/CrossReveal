@@ -1,15 +1,21 @@
 workflows:
   ios-prototype:
-    name: CrossReveal unsigned iOS prototype
+    name: CrossReveal - unsigned iOS simulator
+    instance_type: mac_mini_m2
     max_build_duration: 30
     environment:
-      node: 22
-      xcode: latest
+      node: "22"
+      xcode: "27.2"
     scripts:
       - name: Prepare bundled web game
         script: |
+          set -euo pipefail
           mkdir -p www
           cp ./*.html ./*.js www/
+          test -f www/index.html
+          test -f www/daily.js
+          test -f www/keyboard-clue.js
+          test -f www/practice.js
           npm init -y
           npm install --save-exact @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
           npx cap init CrossReveal com.togihill.crossreveal --web-dir www
@@ -19,6 +25,55 @@ workflows:
           npx cap sync ios
       - name: Compile unsigned iOS app
         script: |
+          set -euo pipefail
           xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO IPHONEOS_DEPLOYMENT_TARGET=15.0 build
     artifacts:
       - build/Build/Products/Release-iphonesimulator/*.app
+
+  ios-testflight:
+    name: CrossReveal - signed TestFlight build
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    integrations:
+      app_store_connect: Codemagic
+    environment:
+      node: "22"
+      xcode: "27.2"
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.togihill.crossreveal
+    scripts:
+      - name: Prepare bundled web game
+        script: |
+          set -euo pipefail
+          mkdir -p www
+          cp ./*.html ./*.js www/
+          test -f www/index.html
+          test -f www/daily.js
+          test -f www/keyboard-clue.js
+          test -f www/practice.js
+          for script in www/*.js; do node --check "$script"; done
+          npm init -y
+          npm install --save-exact @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
+          npx cap init CrossReveal com.togihill.crossreveal --web-dir www
+          npx cap add ios
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/App/App.xcodeproj/project.pbxproj
+          sed -i '' "s/platform :ios, '14.0'/platform :ios, '15.0'/g" ios/App/Podfile
+          npx cap sync ios
+      - name: Apply signing profiles
+        script: xcode-project use-profiles
+      - name: Set unique build number
+        script: |
+          set -euo pipefail
+          cd ios/App
+          agvtool new-version -all "$BUILD_NUMBER"
+      - name: Archive and export signed IPA
+        script: xcode-project build-ipa --workspace ios/App/App.xcworkspace --scheme App
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false
