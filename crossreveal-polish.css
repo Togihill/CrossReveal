@@ -1,0 +1,18 @@
+/* CrossReveal's sapphire-and-gold finish. No puzzle dimensions or rules change. */
+header { background:linear-gradient(135deg,#28558f 0%,#142b54 82%); box-shadow:0 2px 8px #132c5128; }
+body { background:#edf2f9; }
+.panel { box-shadow:inset 0 0 0 1px #dce5f0,0 3px 12px #18345613; }
+.grid { background:linear-gradient(145deg,#244a7c,#122646); box-shadow:inset 0 1px 2px #91b5e64d,0 3px 8px #12264633; }
+.cell { background:transparent; }
+.cell input { -webkit-appearance:none; appearance:none; border-radius:3px; background:linear-gradient(155deg,#fffcf4 0%,#f7f0df 76%,#e8d9bd 100%); box-shadow:inset 0 1px 0 #fff, inset 0 -2px 0 #af9e7b,0 1px 1px #081c37aa; color:#182b46; }
+.cell.active input { background:linear-gradient(155deg,#ecf7ff,#c6e1ff 78%,#a9ccef); box-shadow:inset 0 1px 0 #fff,inset 0 -2px 0 #7b9fc6,0 1px 1px #081c37aa; }
+.cell.gold input { background:linear-gradient(155deg,#fff0b9,#f8d47c 76%,#e7ae43); box-shadow:inset 0 1px 0 #fff6d2,inset 0 -2px 0 #be8732,0 0 3px #ffda7b80; }
+.cell.active.gold input { background:linear-gradient(155deg,#fff2b8,#ffcc5c 75%,#edaa35); box-shadow:inset 0 1px 0 #fff6d2,inset 0 -2px 0 #b77b1e,0 0 4px #ffda7b9c; }
+.cell input:focus { outline:2px solid #175fc0; outline-offset:-2px; }
+.number { color:#263b51; }
+.tile { background:linear-gradient(150deg,#fff0bf,#eec46f); border-color:#ad813b; box-shadow:inset 0 1px 0 #fff6d6,0 2px 3px #172a4520; }
+button.primary { background:linear-gradient(145deg,#357ccf,#2055a0); border-color:#2159a4; }
+#finish #answer { color:#203f72; text-shadow:0 1px 0 #ffedab; }
+@keyframes cr-reveal { 0% {opacity:0; transform:translateY(5px) scale(.94)} 65% {opacity:1;transform:translateY(0) scale(1.035)} 100% {opacity:1;transform:none} }
+@keyframes cr-filled { 0%,100% {filter:none} 45% {filter:brightness(1.13)} }
+@media (prefers-reduced-motion:no-preference) { #finish #answer {animation:cr-reveal .55s ease-out both;} .cell.cr-filled input {animation:cr-filled .4s ease-out;} }
