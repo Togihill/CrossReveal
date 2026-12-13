@@ -26,7 +26,7 @@
     if (!clue || !grid || !vv || document.getElementById('crKeyboardClue')) return;
     const bar = document.createElement('div');
     bar.id = 'crKeyboardClue';
-    bar.style.cssText = 'display:none;position:static;flex:0 0 auto;margin:0 8px 6px;box-sizing:border-box;background:#e0edff;color:#172a45;border:1px solid #b5c6db;border-radius:9px;padding:6px 8px 6px 12px;gap:8px;align-items:center;font:650 14px/1.3 system-ui,-apple-system,sans-serif;box-shadow:0 2px 8px #172a4522;overflow-wrap:anywhere';
+    bar.style.cssText = 'display:none;position:absolute;z-index:1000;box-sizing:border-box;background:#e0edff;color:#172a45;border:1px solid #b5c6db;border-radius:9px;padding:6px 8px 6px 12px;gap:8px;align-items:center;font:650 14px/1.3 system-ui,-apple-system,sans-serif;box-shadow:0 2px 8px #172a4522;pointer-events:none;overflow-wrap:anywhere';
     const label = document.createElement('span');
     label.setAttribute('aria-hidden', 'true');
     label.style.cssText = 'flex:1 1 auto;min-width:0;overflow-wrap:anywhere';
@@ -58,39 +58,13 @@
       });
       bar.append(button);
     }
-    // Wrap the *existing* grid before any letter receives focus. During
-    // keyboard editing, the same inputs stay in the DOM in a dedicated
-    // scroll pane. The clue is a separate flex row, never an overlay.
-    const slot = document.createElement('div');
-    slot.id = 'crKeyboardSlot';
-    const shell = document.createElement('div');
-    shell.id = 'crKeyboardShell';
-    const pane = document.createElement('div');
-    pane.id = 'crKeyboardPane';
-    grid.parentElement.insertBefore(slot, grid);
-    slot.append(shell);
-    shell.append(pane, bar);
-    pane.append(grid);
+    document.body.append(bar);
+    const spacer = document.createElement('div');
+    spacer.style.cssText = 'display:none;height:0;pointer-events:none';
+    spacer.setAttribute('aria-hidden', 'true');
+    document.body.append(spacer);
     const style = document.createElement('style');
-    style.textContent = `
-      #crKeyboardSlot { display:flow-root }
-      #crKeyboardShell.cr-editing {
-        position:absolute;z-index:1000;box-sizing:border-box;
-        display:flex;flex-direction:column;gap:4px;overflow:hidden;
-        background:#edf3fa;border-radius:12px;
-        box-shadow:0 1px 10px #172a451e;
-      }
-      #crKeyboardShell.cr-editing #crKeyboardPane {
-        flex:1 1 0;min-height:0;min-width:0;overflow:auto;
-        overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
-        padding:6px 10px 16px;
-      }
-      #crKeyboardShell.cr-editing #grid { margin:0 auto }
-      #crKeyboardShell.cr-editing #crKeyboardClue {
-        flex:0 0 auto;display:flex;max-height:40%;overflow:auto;
-      }
-      @media (pointer:coarse){#grid .cell input{font-size:clamp(16px,4vw,23px)}}
-    `;
+    style.textContent = '@media (pointer:coarse){#grid .cell input{font-size:clamp(16px,4vw,23px)}}';
     document.head.append(style);
     let pending = false;
     let restingHeight = window.innerHeight;
@@ -98,7 +72,7 @@
     let scrollTimers = [];
     let visibilityRequested = false;
     let keyboardOpen = false;
-    let lastGeometry = "";
+    let lastBarHeight = 0;
     // Auto-advancing between letters should not trigger Safari's own focus scrolling.
     for (const input of grid.querySelectorAll('input')) {
       const focus = input.focus.bind(input);
@@ -109,23 +83,56 @@
         } else focus(options);
       };
     }
-    // The board's scroll position is entirely independent of the page
-    // and the clue. Scroll the actual selected input into the pane before
-    // typing, reserving extra room for the preceding and following tiles.
-    function ensureVisible(expected) {
-      const active = document.activeElement;
-      if (!keyboardOpen || active !== expected || !grid.contains(active)) return;
-      const visible = pane.getBoundingClientRect();
+    // Use the bar's actual painted position as the reference: Safari may
+    // report visual viewport offsets in a different coordinate space from
+    // getBoundingClientRect() while the keyboard is panning the page.
+    function positionBar(active) {
+      const pageTop = vv.pageTop;
+      const height = bar.offsetHeight;
+      const bottomDock = pageTop + vv.height - height - 6;
+      const currentTop = parseFloat(bar.style.top);
+      if (!Number.isFinite(currentTop)) bar.style.top = bottomDock + 'px';
+      const rect = bar.getBoundingClientRect();
+      const shift = bottomDock - parseFloat(bar.style.top);
+      const bottom = rect.top + shift;
+      const viewportBottom = rect.bottom + shift + 6;
+      const viewportTop = viewportBottom - vv.height;
       const cell = active.getBoundingClientRect();
       const cellHeight = cell.bottom - cell.top;
-      if (cellHeight <= 0 || visible.bottom - visible.top < cellHeight) return;
-      const margin = Math.min(cellHeight * 1.5, (visible.bottom - visible.top - cellHeight) / 2);
-      if (cell.bottom > visible.bottom - margin || cell.top < visible.top + margin) {
-        const center = (visible.top + visible.bottom - cellHeight) / 2;
-        // Directly scroll the board, not window or document. Unlike
-        // page scroll, this cannot move the clue over the current tile.
-        pane.scrollTop += Math.round(cell.top - center);
-      }
+      // In case iOS temporarily refuses to scroll any farther, the clue
+      // must yield to the square, not cover it. Dock at the top if the
+      // selected square fits there with its preceding row still visible.
+      const topDock = pageTop + 6;
+      const topDockBottom = viewportTop + 6 + height;
+      const overlapsBottom = cell.bottom > bottom - 6 && cell.top < viewportBottom;
+      const canDockTop = cell.top >= topDockBottom + cellHeight + 8 && cell.bottom <= viewportBottom - 4;
+      bar.style.top = (overlapsBottom && canDockTop ? topDock : bottomDock) + 'px';
+      return {top: viewportTop + 8, bottom: bottom - 8};
+    }
+    // Keep the next selected square and the preceding row in sight before
+    // the player types. Measure again after each attempt, including when
+    // Safari ignores a scroll while settling the software keyboard.
+    function ensureVisible(expected, attempt = 0) {
+      const active = document.activeElement;
+      if (!keyboardOpen || active !== expected || !grid.contains(active)) return;
+      const {top,bottom} = positionBar(active);
+      const cell = active.getBoundingClientRect();
+      const cellHeight = cell.bottom - cell.top;
+      const room = bottom - top;
+      if (cellHeight <= 0 || room < cellHeight) return;
+      const margin = Math.max(0, Math.min(Math.max(30, cellHeight * 1.6), (room - cellHeight) / 2));
+      let delta = 0;
+      // Recenter rather than placing the next square immediately against
+      // the bar, so subsequent letters and existing crossings are visible.
+      const center = (top + bottom - cellHeight) / 2;
+      if (cell.bottom > bottom - margin + 2 || cell.top < top + margin - 2) delta = cell.top - center;
+      if (Math.abs(delta) < 2) return;
+      if (attempt === 3 && typeof active.scrollIntoView === 'function') {
+        active.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+      } else if (attempt === 2 && document.scrollingElement) {
+        document.scrollingElement.scrollTop += Math.round(delta);
+      } else window.scrollBy(0, Math.round(delta));
+      if (document.activeElement === active) positionBar(active);
     }
     function cancelVisibilityChecks() {
       scrollTimers.forEach(clearTimeout);
@@ -135,9 +142,10 @@
       cancelVisibilityChecks();
       ensureVisible(active);
       scrollTimers = [
-        setTimeout(() => ensureVisible(active), 60),
-        setTimeout(() => ensureVisible(active), 160),
-        setTimeout(() => ensureVisible(active), 320)
+        setTimeout(() => ensureVisible(active, 1), 60),
+        setTimeout(() => ensureVisible(active, 2), 160),
+        setTimeout(() => ensureVisible(active, 3), 320),
+        setTimeout(() => ensureVisible(active, 4), 500)
       ];
     }
     function requestVisibilityCheck() {
@@ -148,16 +156,11 @@
       pending = false;
       const active = document.activeElement;
       const editing = active && active.matches('input') && grid.contains(active);
-      if (!editing) restingHeight = Math.max(restingHeight, window.innerHeight, vv.height * vv.scale);
+      if (!editing) restingHeight = Math.max(window.innerHeight, vv.height);
       const keyboard = editing && Math.max(window.innerHeight, restingHeight) - vv.height * vv.scale > 100;
       if (!keyboard) {
-        if (keyboardOpen) {
-          shell.classList.remove('cr-editing');
-          shell.style.cssText = '';
-          slot.style.height = '';
-          pane.scrollTop = 0;
-        }
         bar.style.display = 'none';
+        spacer.style.display = 'none';
         lastFocused = null;
         keyboardOpen = false;
         cancelVisibilityChecks();
@@ -165,24 +168,21 @@
         return;
       }
       if (label.textContent !== clue.textContent) label.textContent = clue.textContent;
-      if (!keyboardOpen) {
-        // Preserve the original board's place in normal document flow
-        // so switching mode cannot suddenly shorten Safari's page.
-        slot.style.height = Math.ceil(slot.getBoundingClientRect().height) + 'px';
-        shell.classList.add('cr-editing');
-      }
       bar.style.display = 'flex';
-      const width = Math.min(604, Math.max(0, vv.width - 12));
-      const height = Math.max(0, vv.height - 8);
-      shell.style.width = width + 'px';
-      shell.style.height = height + 'px';
-      shell.style.left = (vv.pageLeft + (vv.width - width) / 2) + 'px';
-      shell.style.top = (vv.pageTop + 2) + 'px';
+      bar.style.width = Math.min(604, Math.max(0, vv.width - 16)) + 'px';
+      bar.style.left = (vv.pageLeft + (vv.width - bar.offsetWidth) / 2) + 'px';
+      const height = bar.offsetHeight;
+      spacer.style.display = 'block';
+      // Reserve a full screen of extra scroll travel only while editing.
+      // This lets even the last row reach the clear area above the bar.
+      const spacerHeight = Math.ceil(Math.max(window.innerHeight, restingHeight,
+        document.documentElement?.clientHeight || 0) + height + 48) + 'px';
+      if (spacer.style.height !== spacerHeight) spacer.style.height = spacerHeight;
       keyboardOpen = true;
-      const geometry = [pane.clientHeight, pane.clientWidth, bar.offsetHeight].join(':');
-      if (visibilityRequested || lastFocused !== active || lastGeometry !== geometry) {
+      positionBar(active);
+      if (visibilityRequested || lastFocused !== active || lastBarHeight !== height) {
         lastFocused = active;
-        lastGeometry = geometry;
+        lastBarHeight = height;
         visibilityRequested = false;
         scheduleVisibilityCheck(active);
       }
@@ -198,8 +198,6 @@
     document.addEventListener('focusin', requestVisibilityCheck);
     grid.addEventListener('focus', requestVisibilityCheck, true);
     grid.addEventListener('input', requestVisibilityCheck);
-    grid.addEventListener('keydown', requestVisibilityCheck, true);
-    grid.addEventListener('click', requestVisibilityCheck);
     // A user's deliberate swipe or wheel movement should not be fought by
     // a delayed correction from the last typed letter.
     function cancelForManualScroll() {
