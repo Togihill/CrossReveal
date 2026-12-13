@@ -69,7 +69,8 @@
     let pending = false;
     let restingHeight = window.innerHeight;
     let lastFocused = null;
-    let scrollTimer = null;
+    let scrollTimers = [];
+    let visibilityRequested = false;
     let keyboardOpen = false;
     let lastBarHeight = 0;
     // Auto-advancing between letters should not trigger Safari's own focus scrolling.
@@ -82,20 +83,45 @@
         } else focus(options);
       };
     }
-    function ensureVisible() {
-      scrollTimer = null;
+    // Position the selected square inside the visual viewport, not the full
+    // layout viewport: iOS can pan the former independently of page scrolling.
+    function ensureVisible(expected, retry = false) {
       const active = document.activeElement;
-      if (!keyboardOpen || !active || !grid.contains(active)) return;
+      if (!keyboardOpen || active !== expected || !grid.contains(active)) return;
       const cell = active.getBoundingClientRect();
-      const bottom = vv.offsetTop + vv.height - bar.offsetHeight - 12;
       const top = vv.offsetTop + 8;
-      // Only nudge if a square is actually obscured; leave nearby letters alone.
-      if (cell.bottom > bottom + 4) window.scrollBy(0, cell.bottom - bottom + 24);
-      else if (cell.top < top - 4) window.scrollBy(0, cell.top - top - 16);
+      const bottom = vv.offsetTop + vv.height - bar.offsetHeight - 14;
+      const cellHeight = cell.bottom - cell.top;
+      const room = bottom - top;
+      if (room < cellHeight) return;
+      // Leave a little space beneath the next tile so the just-entered
+      // letter and the current square stay in view during a long Down word.
+      const margin = Math.max(0, Math.min(24, Math.round(cellHeight * .65), (room - cellHeight) / 2));
+      let delta = 0;
+      if (cell.bottom > bottom - margin + 2) delta = cell.bottom - bottom + margin;
+      else if (cell.top < top + margin - 2) delta = cell.top - top - margin;
+      if (Math.abs(delta) < 2) return;
+      const amount = Math.round(delta);
+      // Retake the measurements on each retry. Safari can ignore an initial
+      // scroll while it is settling the software keyboard after focus changes.
+      if (retry && document.scrollingElement) document.scrollingElement.scrollTop += amount;
+      else window.scrollBy(0, amount);
     }
-    function scheduleVisibilityCheck() {
-      clearTimeout(scrollTimer);
-      scrollTimer = setTimeout(ensureVisible, 120);
+    function cancelVisibilityChecks() {
+      scrollTimers.forEach(clearTimeout);
+      scrollTimers = [];
+    }
+    function scheduleVisibilityCheck(active) {
+      cancelVisibilityChecks();
+      ensureVisible(active);
+      scrollTimers = [
+        setTimeout(() => ensureVisible(active), 90),
+        setTimeout(() => ensureVisible(active, true), 240)
+      ];
+    }
+    function requestVisibilityCheck() {
+      visibilityRequested = true;
+      queue();
     }
     function refresh() {
       pending = false;
@@ -108,7 +134,8 @@
         spacer.style.display = 'none';
         lastFocused = null;
         keyboardOpen = false;
-        clearTimeout(scrollTimer);
+        cancelVisibilityChecks();
+        visibilityRequested = false;
         return;
       }
       if (label.textContent !== clue.textContent) label.textContent = clue.textContent;
@@ -121,21 +148,32 @@
       const spacerHeight = (Math.max(0, window.innerHeight - vv.height) + height + 32) + 'px';
       if (spacer.style.height !== spacerHeight) spacer.style.height = spacerHeight;
       keyboardOpen = true;
-      if (lastFocused !== active || lastBarHeight !== height) {
+      if (visibilityRequested || lastFocused !== active || lastBarHeight !== height) {
         lastFocused = active;
         lastBarHeight = height;
-        scheduleVisibilityCheck();
+        visibilityRequested = false;
+        scheduleVisibilityCheck(active);
       }
     }
     function queue() {
       if (!pending) { pending = true; requestAnimationFrame(refresh); }
     }
-    vv.addEventListener('resize', () => { queue(); if (keyboardOpen) scheduleVisibilityCheck(); });
+    vv.addEventListener('resize', requestVisibilityCheck);
     vv.addEventListener('scroll', queue);
     window.addEventListener('scroll', queue, {passive:true});
     window.addEventListener('resize', queue);
     window.addEventListener('orientationchange', () => { restingHeight = window.innerHeight; queue(); });
-    document.addEventListener('focusin', queue);
+    document.addEventListener('focusin', requestVisibilityCheck);
+    grid.addEventListener('focus', requestVisibilityCheck, true);
+    grid.addEventListener('input', requestVisibilityCheck);
+    // A user's deliberate swipe or wheel movement should not be fought by
+    // a delayed correction from the last typed letter.
+    function cancelForManualScroll() {
+      visibilityRequested = false;
+      cancelVisibilityChecks();
+    }
+    document.addEventListener('touchmove', cancelForManualScroll, {passive:true});
+    window.addEventListener('wheel', cancelForManualScroll, {passive:true});
     document.addEventListener('focusout', queue);
     new MutationObserver(queue).observe(clue, {childList:true,characterData:true,subtree:true});
     window.addEventListener('pageshow', queue);
