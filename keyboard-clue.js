@@ -26,8 +26,38 @@
     if (!clue || !grid || !vv || document.getElementById('crKeyboardClue')) return;
     const bar = document.createElement('div');
     bar.id = 'crKeyboardClue';
-    bar.setAttribute('aria-hidden', 'true');
-    bar.style.cssText = 'display:none;position:absolute;z-index:1000;box-sizing:border-box;background:#e0edff;color:#172a45;border:1px solid #b5c6db;border-radius:9px;padding:8px 12px;font:650 14px/1.3 system-ui,-apple-system,sans-serif;box-shadow:0 2px 8px #172a4522;pointer-events:none;overflow-wrap:anywhere';
+    bar.style.cssText = 'display:none;position:absolute;z-index:1000;box-sizing:border-box;background:#e0edff;color:#172a45;border:1px solid #b5c6db;border-radius:9px;padding:6px 8px 6px 12px;gap:8px;align-items:center;font:650 14px/1.3 system-ui,-apple-system,sans-serif;box-shadow:0 2px 8px #172a4522;pointer-events:none;overflow-wrap:anywhere';
+    const label = document.createElement('span');
+    label.setAttribute('aria-hidden', 'true');
+    label.style.cssText = 'flex:1 1 auto;min-width:0;overflow-wrap:anywhere';
+    bar.append(label);
+    if (reveal) {
+      const button = document.createElement('button');
+      button.id = 'crKeyboardReveal';
+      button.type = 'button';
+      button.className = 'action';
+      button.textContent = 'Reveal letter';
+      button.style.cssText = 'flex:0 0 auto;padding:6px 9px;font:650 12px/1.15 system-ui,-apple-system,sans-serif;white-space:nowrap;min-height:44px;pointer-events:auto;touch-action:manipulation';
+      // Keep the keyboard open and the exact selected square focused.
+      let tappedInput = null;
+      const preserveFocus = event => {
+        if (event.button === 0 && grid.contains(document.activeElement)) {
+          tappedInput = document.activeElement;
+          event.preventDefault();
+        }
+      };
+      button.addEventListener('pointerdown', preserveFocus);
+      button.addEventListener('mousedown', preserveFocus);
+      button.addEventListener('pointercancel', () => { tappedInput = null; });
+      button.addEventListener('click', () => {
+        const active = document.activeElement;
+        const input = grid.contains(active) ? active : tappedInput || lastFocused;
+        tappedInput = null;
+        if (input && grid.contains(input) && input !== active) input.focus({preventScroll:true});
+        if (grid.contains(document.activeElement)) reveal.click();
+      });
+      bar.append(button);
+    }
     document.body.append(bar);
     const spacer = document.createElement('div');
     spacer.style.cssText = 'display:none;height:0;pointer-events:none';
@@ -41,6 +71,7 @@
     let lastFocused = null;
     let scrollTimer = null;
     let keyboardOpen = false;
+    let lastBarHeight = 0;
     // Auto-advancing between letters should not trigger Safari's own focus scrolling.
     for (const input of grid.querySelectorAll('input')) {
       const focus = input.focus.bind(input);
@@ -80,19 +111,19 @@
         clearTimeout(scrollTimer);
         return;
       }
-      if (bar.textContent !== clue.textContent) bar.textContent = clue.textContent;
-      bar.style.display = 'block';
+      if (label.textContent !== clue.textContent) label.textContent = clue.textContent;
+      bar.style.display = 'flex';
       bar.style.width = Math.min(604, Math.max(0, vv.width - 16)) + 'px';
       bar.style.left = (vv.pageLeft + (vv.width - bar.offsetWidth) / 2) + 'px';
       const height = bar.offsetHeight;
       bar.style.top = (vv.pageTop + vv.height - height - 6) + 'px';
       spacer.style.display = 'block';
-      if (!keyboardOpen) {
-        keyboardOpen = true;
-        spacer.style.height = (Math.max(0, window.innerHeight - vv.height) + height + 32) + 'px';
-      }
-      if (lastFocused !== active) {
+      const spacerHeight = (Math.max(0, window.innerHeight - vv.height) + height + 32) + 'px';
+      if (spacer.style.height !== spacerHeight) spacer.style.height = spacerHeight;
+      keyboardOpen = true;
+      if (lastFocused !== active || lastBarHeight !== height) {
         lastFocused = active;
+        lastBarHeight = height;
         scheduleVisibilityCheck();
       }
     }
