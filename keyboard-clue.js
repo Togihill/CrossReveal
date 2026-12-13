@@ -83,29 +83,56 @@
         } else focus(options);
       };
     }
-    // Position the selected square inside the visual viewport, not the full
-    // layout viewport: iOS can pan the former independently of page scrolling.
-    function ensureVisible(expected, retry = false) {
+    // Use the bar's actual painted position as the reference: Safari may
+    // report visual viewport offsets in a different coordinate space from
+    // getBoundingClientRect() while the keyboard is panning the page.
+    function positionBar(active) {
+      const pageTop = vv.pageTop;
+      const height = bar.offsetHeight;
+      const bottomDock = pageTop + vv.height - height - 6;
+      const currentTop = parseFloat(bar.style.top);
+      if (!Number.isFinite(currentTop)) bar.style.top = bottomDock + 'px';
+      const rect = bar.getBoundingClientRect();
+      const shift = bottomDock - parseFloat(bar.style.top);
+      const bottom = rect.top + shift;
+      const viewportBottom = rect.bottom + shift + 6;
+      const viewportTop = viewportBottom - vv.height;
+      const cell = active.getBoundingClientRect();
+      const cellHeight = cell.bottom - cell.top;
+      // In case iOS temporarily refuses to scroll any farther, the clue
+      // must yield to the square, not cover it. Dock at the top if the
+      // selected square fits there with its preceding row still visible.
+      const topDock = pageTop + 6;
+      const topDockBottom = viewportTop + 6 + height;
+      const overlapsBottom = cell.bottom > bottom - 6 && cell.top < viewportBottom;
+      const canDockTop = cell.top >= topDockBottom + cellHeight + 8 && cell.bottom <= viewportBottom - 4;
+      bar.style.top = (overlapsBottom && canDockTop ? topDock : bottomDock) + 'px';
+      return {top: viewportTop + 8, bottom: bottom - 8};
+    }
+    // Keep the next selected square and the preceding row in sight before
+    // the player types. Measure again after each attempt, including when
+    // Safari ignores a scroll while settling the software keyboard.
+    function ensureVisible(expected, attempt = 0) {
       const active = document.activeElement;
       if (!keyboardOpen || active !== expected || !grid.contains(active)) return;
+      const {top,bottom} = positionBar(active);
       const cell = active.getBoundingClientRect();
-      const top = vv.offsetTop + 8;
-      const bottom = vv.offsetTop + vv.height - bar.offsetHeight - 14;
       const cellHeight = cell.bottom - cell.top;
       const room = bottom - top;
-      if (room < cellHeight) return;
-      // Leave a little space beneath the next tile so the just-entered
-      // letter and the current square stay in view during a long Down word.
-      const margin = Math.max(0, Math.min(24, Math.round(cellHeight * .65), (room - cellHeight) / 2));
+      if (cellHeight <= 0 || room < cellHeight) return;
+      const margin = Math.max(0, Math.min(Math.max(30, cellHeight * 1.6), (room - cellHeight) / 2));
       let delta = 0;
-      if (cell.bottom > bottom - margin + 2) delta = cell.bottom - bottom + margin;
-      else if (cell.top < top + margin - 2) delta = cell.top - top - margin;
+      // Recenter rather than placing the next square immediately against
+      // the bar, so subsequent letters and existing crossings are visible.
+      const center = (top + bottom - cellHeight) / 2;
+      if (cell.bottom > bottom - margin + 2 || cell.top < top + margin - 2) delta = cell.top - center;
       if (Math.abs(delta) < 2) return;
-      const amount = Math.round(delta);
-      // Retake the measurements on each retry. Safari can ignore an initial
-      // scroll while it is settling the software keyboard after focus changes.
-      if (retry && document.scrollingElement) document.scrollingElement.scrollTop += amount;
-      else window.scrollBy(0, amount);
+      if (attempt === 3 && typeof active.scrollIntoView === 'function') {
+        active.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+      } else if (attempt === 2 && document.scrollingElement) {
+        document.scrollingElement.scrollTop += Math.round(delta);
+      } else window.scrollBy(0, Math.round(delta));
+      if (document.activeElement === active) positionBar(active);
     }
     function cancelVisibilityChecks() {
       scrollTimers.forEach(clearTimeout);
@@ -115,8 +142,10 @@
       cancelVisibilityChecks();
       ensureVisible(active);
       scrollTimers = [
-        setTimeout(() => ensureVisible(active), 90),
-        setTimeout(() => ensureVisible(active, true), 240)
+        setTimeout(() => ensureVisible(active, 1), 60),
+        setTimeout(() => ensureVisible(active, 2), 160),
+        setTimeout(() => ensureVisible(active, 3), 320),
+        setTimeout(() => ensureVisible(active, 4), 500)
       ];
     }
     function requestVisibilityCheck() {
@@ -143,11 +172,14 @@
       bar.style.width = Math.min(604, Math.max(0, vv.width - 16)) + 'px';
       bar.style.left = (vv.pageLeft + (vv.width - bar.offsetWidth) / 2) + 'px';
       const height = bar.offsetHeight;
-      bar.style.top = (vv.pageTop + vv.height - height - 6) + 'px';
       spacer.style.display = 'block';
-      const spacerHeight = (Math.max(0, window.innerHeight - vv.height) + height + 32) + 'px';
+      // Reserve a full screen of extra scroll travel only while editing.
+      // This lets even the last row reach the clear area above the bar.
+      const spacerHeight = Math.ceil(Math.max(window.innerHeight, restingHeight,
+        document.documentElement?.clientHeight || 0) + height + 48) + 'px';
       if (spacer.style.height !== spacerHeight) spacer.style.height = spacerHeight;
       keyboardOpen = true;
+      positionBar(active);
       if (visibilityRequested || lastFocused !== active || lastBarHeight !== height) {
         lastFocused = active;
         lastBarHeight = height;
