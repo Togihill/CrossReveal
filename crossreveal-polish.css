@@ -16,3 +16,19 @@ button.primary { background:linear-gradient(145deg,#357ccf,#2055a0); border-colo
 @keyframes cr-reveal { 0% {opacity:0; transform:translateY(5px) scale(.94)} 65% {opacity:1;transform:translateY(0) scale(1.035)} 100% {opacity:1;transform:none} }
 @keyframes cr-filled { 0%,100% {filter:none} 45% {filter:brightness(1.13)} }
 @media (prefers-reduced-motion:no-preference) { #finish #answer {animation:cr-reveal .55s ease-out both;} .cell.cr-filled input {animation:cr-filled .4s ease-out;} }
+
+/* Read-only completed board, using the same sapphire and gold tiles. */
+.cr-review-actions { display:flex; justify-content:center; margin:10px 0; }
+.cr-review-top { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; margin-bottom:12px; }
+.cr-review-top h2 { margin:0; font-size:18px; }
+.cr-completed-review button.action, #cr-view-completed { min-height:44px; }
+.cr-review-cell { aspect-ratio:1; min-width:0; position:relative; }
+.cr-review-letter { display:grid; place-items:center; width:100%; height:100%; font-size:clamp(14px,4vw,23px); font-weight:700; color:#182b46; border-radius:3px; background:linear-gradient(155deg,#fffcf4 0%,#f7f0df 76%,#e8d9bd 100%); box-shadow:inset 0 1px 0 #fff,inset 0 -2px 0 #af9e7b,0 1px 1px #081c37aa; }
+.cr-review-cell.gold .cr-review-letter { background:linear-gradient(155deg,#fff0b9,#f8d47c 76%,#e7ae43); box-shadow:inset 0 1px 0 #fff6d2,inset 0 -2px 0 #be8732,0 0 3px #ffda7b80; }
+.cr-review-letter.revealed { color:#a12b91; }
+.cr-review-mystery { text-align:center; margin:16px 0; }
+.cr-review-mystery strong { display:block; color:#203f72; font-size:clamp(20px,6vw,28px); letter-spacing:.07em; text-shadow:0 1px 0 #ffedab; overflow-wrap:anywhere; }
+.cr-review-clues { margin:12px 0; border-top:1px solid #dce5f0; padding-top:10px; }
+.cr-review-clues summary { cursor:pointer; color:#2168bc; font-weight:650; padding:6px 0; }
+.cr-review-clues .clues { margin-top:8px; }
+.cr-review-clue { padding:7px 0; font-size:13px; line-height:1.35; }
