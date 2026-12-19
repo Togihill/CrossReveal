@@ -155,3 +155,78 @@
   `;
   document.head.append(style);
 })();
+
+/* Original CrossReveal pictograms, drawn from its sapphire-and-gold tiles.
+   Decorative only: leave the wording, game state and share text unchanged. */
+(() => {
+  const finish = document.getElementById('finish');
+  const heading = finish && finish.querySelector('h2');
+  const stats = document.getElementById('dailyStats');
+  if (!heading && !stats) return;
+
+  const style = document.createElement('style');
+  style.textContent = `
+    .cr-mark {
+      display:inline-block; position:relative; flex:none;
+      vertical-align:-.12em; margin-right:.36em; box-sizing:border-box;
+      pointer-events:none;
+    }
+    #finish .cr-win-mark {
+      width:1.15em; height:1.15em; vertical-align:-.18em;
+    }
+    .cr-win-mark .cr-mark-tile {
+      position:absolute; width:32%; height:32%; border-radius:15%;
+      background:linear-gradient(150deg,#3969a4,#203f72);
+    }
+    .cr-win-mark .cr-mark-tile:nth-child(1) { left:34%; top:0; }
+    .cr-win-mark .cr-mark-tile:nth-child(2) { left:0; top:34%; }
+    .cr-win-mark .cr-mark-tile:nth-child(3) {
+      left:34%; top:34%;
+      background:linear-gradient(150deg,#ffe5a1,#dba749);
+      box-shadow:inset 0 1px 0 #fff0c6;
+    }
+    .cr-win-mark .cr-mark-tile:nth-child(4) { left:68%; top:34%; }
+    .cr-win-mark .cr-mark-tile:nth-child(5) { left:34%; top:68%; }
+    #dailyStats .cr-streak-mark { width:1.35em; height:1.05em; }
+    .cr-streak-mark .cr-mark-tile {
+      position:absolute; width:38%; height:49%; border-radius:18%;
+      background:linear-gradient(150deg,#ffe6a6,#e3b453);
+      box-shadow:inset 0 -1px 0 #a77c31,0 0 0 1px #18344d;
+    }
+    .cr-streak-mark .cr-mark-tile:nth-child(1) { left:0; bottom:0; }
+    .cr-streak-mark .cr-mark-tile:nth-child(2) { left:30%; bottom:23%; }
+    .cr-streak-mark .cr-mark-tile:nth-child(3) { left:60%; bottom:46%; }
+  `;
+  document.head.append(style);
+
+  function mark(name, count) {
+    const el = document.createElement('span');
+    el.className = 'cr-mark ' + name;
+    el.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < count; i++) {
+      const tile = document.createElement('span');
+      tile.className = 'cr-mark-tile';
+      el.append(tile);
+    }
+    return el;
+  }
+
+  if (heading && /^\s*🎉/u.test(heading.textContent)) {
+    const label = heading.textContent.replace(/^\s*🎉\s*/u, '');
+    heading.replaceChildren(mark('cr-win-mark', 5), document.createTextNode(label));
+  }
+
+  if (stats) {
+    // daily.js may refresh this text after the page becomes visible.
+    const decorate = () => {
+      const label = stats.textContent;
+      if (!/^\s*🔥/u.test(label)) return;
+      stats.replaceChildren(mark('cr-streak-mark', 3),
+        document.createTextNode(label.replace(/^\s*🔥\s*/u, '')));
+    };
+    decorate();
+    new MutationObserver(decorate).observe(stats, {
+      childList:true, characterData:true, subtree:true
+    });
+  }
+})();
