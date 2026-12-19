@@ -26,8 +26,38 @@
     if (!clue || !grid || !vv || document.getElementById('crKeyboardClue')) return;
     const bar = document.createElement('div');
     bar.id = 'crKeyboardClue';
-    bar.setAttribute('aria-hidden', 'true');
-    bar.style.cssText = 'display:none;position:absolute;z-index:1000;box-sizing:border-box;background:#e0edff;color:#172a45;border:1px solid #b5c6db;border-radius:9px;padding:8px 12px;font:650 14px/1.3 system-ui,-apple-system,sans-serif;box-shadow:0 2px 8px #172a4522;pointer-events:none;overflow-wrap:anywhere';
+    bar.style.cssText = 'display:none;position:absolute;z-index:1000;box-sizing:border-box;background:#e0edff;color:#172a45;border:1px solid #b5c6db;border-radius:9px;padding:6px 8px 6px 12px;gap:8px;align-items:center;font:650 14px/1.3 system-ui,-apple-system,sans-serif;box-shadow:0 2px 8px #172a4522;pointer-events:none;overflow-wrap:anywhere';
+    const label = document.createElement('span');
+    label.setAttribute('aria-hidden', 'true');
+    label.style.cssText = 'flex:1 1 auto;min-width:0;overflow-wrap:anywhere';
+    bar.append(label);
+    if (reveal) {
+      const button = document.createElement('button');
+      button.id = 'crKeyboardReveal';
+      button.type = 'button';
+      button.className = 'action';
+      button.textContent = 'Reveal letter';
+      button.style.cssText = 'flex:0 0 auto;padding:6px 9px;font:650 12px/1.15 system-ui,-apple-system,sans-serif;white-space:nowrap;min-height:44px;pointer-events:auto;touch-action:manipulation';
+      // Keep the keyboard open and the exact selected square focused.
+      let tappedInput = null;
+      const preserveFocus = event => {
+        if (event.button === 0 && grid.contains(document.activeElement)) {
+          tappedInput = document.activeElement;
+          event.preventDefault();
+        }
+      };
+      button.addEventListener('pointerdown', preserveFocus);
+      button.addEventListener('mousedown', preserveFocus);
+      button.addEventListener('pointercancel', () => { tappedInput = null; });
+      button.addEventListener('click', () => {
+        const active = document.activeElement;
+        const input = grid.contains(active) ? active : tappedInput || lastFocused;
+        tappedInput = null;
+        if (input && grid.contains(input) && input !== active) input.focus({preventScroll:true});
+        if (grid.contains(document.activeElement)) reveal.click();
+      });
+      bar.append(button);
+    }
     document.body.append(bar);
     const spacer = document.createElement('div');
     spacer.style.cssText = 'display:none;height:0;pointer-events:none';
@@ -39,8 +69,10 @@
     let pending = false;
     let restingHeight = window.innerHeight;
     let lastFocused = null;
-    let scrollTimer = null;
+    let scrollTimers = [];
+    let visibilityRequested = false;
     let keyboardOpen = false;
+    let lastBarHeight = 0;
     // Auto-advancing between letters should not trigger Safari's own focus scrolling.
     for (const input of grid.querySelectorAll('input')) {
       const focus = input.focus.bind(input);
@@ -51,20 +83,74 @@
         } else focus(options);
       };
     }
-    function ensureVisible() {
-      scrollTimer = null;
-      const active = document.activeElement;
-      if (!keyboardOpen || !active || !grid.contains(active)) return;
+    // Use the bar's actual painted position as the reference: Safari may
+    // report visual viewport offsets in a different coordinate space from
+    // getBoundingClientRect() while the keyboard is panning the page.
+    function positionBar(active) {
+      const pageTop = vv.pageTop;
+      const height = bar.offsetHeight;
+      const bottomDock = pageTop + vv.height - height - 6;
+      const currentTop = parseFloat(bar.style.top);
+      if (!Number.isFinite(currentTop)) bar.style.top = bottomDock + 'px';
+      const rect = bar.getBoundingClientRect();
+      const shift = bottomDock - parseFloat(bar.style.top);
+      const bottom = rect.top + shift;
+      const viewportBottom = rect.bottom + shift + 6;
+      const viewportTop = viewportBottom - vv.height;
       const cell = active.getBoundingClientRect();
-      const bottom = vv.offsetTop + vv.height - bar.offsetHeight - 12;
-      const top = vv.offsetTop + 8;
-      // Only nudge if a square is actually obscured; leave nearby letters alone.
-      if (cell.bottom > bottom + 4) window.scrollBy(0, cell.bottom - bottom + 24);
-      else if (cell.top < top - 4) window.scrollBy(0, cell.top - top - 16);
+      const cellHeight = cell.bottom - cell.top;
+      // In case iOS temporarily refuses to scroll any farther, the clue
+      // must yield to the square, not cover it. Dock at the top if the
+      // selected square fits there with its preceding row still visible.
+      const topDock = pageTop + 6;
+      const topDockBottom = viewportTop + 6 + height;
+      const overlapsBottom = cell.bottom > bottom - 6 && cell.top < viewportBottom;
+      const canDockTop = cell.top >= topDockBottom + cellHeight + 8 && cell.bottom <= viewportBottom - 4;
+      bar.style.top = (overlapsBottom && canDockTop ? topDock : bottomDock) + 'px';
+      return {top: viewportTop + 8, bottom: bottom - 8};
     }
-    function scheduleVisibilityCheck() {
-      clearTimeout(scrollTimer);
-      scrollTimer = setTimeout(ensureVisible, 120);
+    // Keep the next selected square and the preceding row in sight before
+    // the player types. Measure again after each attempt, including when
+    // Safari ignores a scroll while settling the software keyboard.
+    function ensureVisible(expected, attempt = 0) {
+      const active = document.activeElement;
+      if (!keyboardOpen || active !== expected || !grid.contains(active)) return;
+      const {top,bottom} = positionBar(active);
+      const cell = active.getBoundingClientRect();
+      const cellHeight = cell.bottom - cell.top;
+      const room = bottom - top;
+      if (cellHeight <= 0 || room < cellHeight) return;
+      const margin = Math.max(0, Math.min(Math.max(30, cellHeight * 1.6), (room - cellHeight) / 2));
+      let delta = 0;
+      // Recenter rather than placing the next square immediately against
+      // the bar, so subsequent letters and existing crossings are visible.
+      const center = (top + bottom - cellHeight) / 2;
+      if (cell.bottom > bottom - margin + 2 || cell.top < top + margin - 2) delta = cell.top - center;
+      if (Math.abs(delta) < 2) return;
+      if (attempt === 3 && typeof active.scrollIntoView === 'function') {
+        active.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+      } else if (attempt === 2 && document.scrollingElement) {
+        document.scrollingElement.scrollTop += Math.round(delta);
+      } else window.scrollBy(0, Math.round(delta));
+      if (document.activeElement === active) positionBar(active);
+    }
+    function cancelVisibilityChecks() {
+      scrollTimers.forEach(clearTimeout);
+      scrollTimers = [];
+    }
+    function scheduleVisibilityCheck(active) {
+      cancelVisibilityChecks();
+      ensureVisible(active);
+      scrollTimers = [
+        setTimeout(() => ensureVisible(active, 1), 60),
+        setTimeout(() => ensureVisible(active, 2), 160),
+        setTimeout(() => ensureVisible(active, 3), 320),
+        setTimeout(() => ensureVisible(active, 4), 500)
+      ];
+    }
+    function requestVisibilityCheck() {
+      visibilityRequested = true;
+      queue();
     }
     function refresh() {
       pending = false;
@@ -77,34 +163,49 @@
         spacer.style.display = 'none';
         lastFocused = null;
         keyboardOpen = false;
-        clearTimeout(scrollTimer);
+        cancelVisibilityChecks();
+        visibilityRequested = false;
         return;
       }
-      if (bar.textContent !== clue.textContent) bar.textContent = clue.textContent;
-      bar.style.display = 'block';
+      if (label.textContent !== clue.textContent) label.textContent = clue.textContent;
+      bar.style.display = 'flex';
       bar.style.width = Math.min(604, Math.max(0, vv.width - 16)) + 'px';
       bar.style.left = (vv.pageLeft + (vv.width - bar.offsetWidth) / 2) + 'px';
       const height = bar.offsetHeight;
-      bar.style.top = (vv.pageTop + vv.height - height - 6) + 'px';
       spacer.style.display = 'block';
-      if (!keyboardOpen) {
-        keyboardOpen = true;
-        spacer.style.height = (Math.max(0, window.innerHeight - vv.height) + height + 32) + 'px';
-      }
-      if (lastFocused !== active) {
+      // Reserve a full screen of extra scroll travel only while editing.
+      // This lets even the last row reach the clear area above the bar.
+      const spacerHeight = Math.ceil(Math.max(window.innerHeight, restingHeight,
+        document.documentElement?.clientHeight || 0) + height + 48) + 'px';
+      if (spacer.style.height !== spacerHeight) spacer.style.height = spacerHeight;
+      keyboardOpen = true;
+      positionBar(active);
+      if (visibilityRequested || lastFocused !== active || lastBarHeight !== height) {
         lastFocused = active;
-        scheduleVisibilityCheck();
+        lastBarHeight = height;
+        visibilityRequested = false;
+        scheduleVisibilityCheck(active);
       }
     }
     function queue() {
       if (!pending) { pending = true; requestAnimationFrame(refresh); }
     }
-    vv.addEventListener('resize', () => { queue(); if (keyboardOpen) scheduleVisibilityCheck(); });
+    vv.addEventListener('resize', requestVisibilityCheck);
     vv.addEventListener('scroll', queue);
     window.addEventListener('scroll', queue, {passive:true});
     window.addEventListener('resize', queue);
     window.addEventListener('orientationchange', () => { restingHeight = window.innerHeight; queue(); });
-    document.addEventListener('focusin', queue);
+    document.addEventListener('focusin', requestVisibilityCheck);
+    grid.addEventListener('focus', requestVisibilityCheck, true);
+    grid.addEventListener('input', requestVisibilityCheck);
+    // A user's deliberate swipe or wheel movement should not be fought by
+    // a delayed correction from the last typed letter.
+    function cancelForManualScroll() {
+      visibilityRequested = false;
+      cancelVisibilityChecks();
+    }
+    document.addEventListener('touchmove', cancelForManualScroll, {passive:true});
+    window.addEventListener('wheel', cancelForManualScroll, {passive:true});
     document.addEventListener('focusout', queue);
     new MutationObserver(queue).observe(clue, {childList:true,characterData:true,subtree:true});
     window.addEventListener('pageshow', queue);
