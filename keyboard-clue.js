@@ -70,6 +70,7 @@
     let restingHeight = window.innerHeight;
     let lastFocused = null;
     let scrollTimers = [];
+    let scrollAnimation = null;
     let visibilityRequested = false;
     let keyboardOpen = false;
     let lastBarHeight = 0;
@@ -109,6 +110,36 @@
       bar.style.top = (overlapsBottom && canDockTop ? topDock : bottomDock) + 'px';
       return {top: viewportTop + 8, bottom: bottom - 8};
     }
+    // A short, interruptible ease keeps the next few rows in view without
+    // the abrupt jump of the correction paths. Re-measure afterward; iOS
+    // can ignore scrolling while its software keyboard is still settling.
+    function animateScroll(active, delta) {
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduce || Math.abs(delta) < 8) {
+        window.scrollBy(0, Math.round(delta));
+        return;
+      }
+      const duration = Math.min(200, 120 + Math.abs(delta) * 0.25);
+      const start = performance.now();
+      let travelled = 0;
+      function frame(now) {
+        if (!keyboardOpen || document.activeElement !== active) {
+          scrollAnimation = null;
+          return;
+        }
+        const t = Math.min(1, Math.max(0, (now - start) / duration));
+        const desired = Math.round(delta * (1 - (1 - t) ** 3));
+        const step = desired - travelled;
+        if (step) {
+          window.scrollBy(0, step);
+          travelled += step;
+        }
+        positionBar(active);
+        if (t < 1) scrollAnimation = requestAnimationFrame(frame);
+        else scrollAnimation = null;
+      }
+      scrollAnimation = requestAnimationFrame(frame);
+    }
     // Keep the next selected square and the preceding row in sight before
     // the player types. Measure again after each attempt, including when
     // Safari ignores a scroll while settling the software keyboard.
@@ -131,10 +162,13 @@
         active.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
       } else if (attempt === 2 && document.scrollingElement) {
         document.scrollingElement.scrollTop += Math.round(delta);
-      } else window.scrollBy(0, Math.round(delta));
+      } else if (attempt === 0) animateScroll(active, delta);
+      else window.scrollBy(0, Math.round(delta));
       if (document.activeElement === active) positionBar(active);
     }
     function cancelVisibilityChecks() {
+      if (scrollAnimation !== null) cancelAnimationFrame(scrollAnimation);
+      scrollAnimation = null;
       scrollTimers.forEach(clearTimeout);
       scrollTimers = [];
     }
@@ -142,10 +176,10 @@
       cancelVisibilityChecks();
       ensureVisible(active);
       scrollTimers = [
-        setTimeout(() => ensureVisible(active, 1), 60),
-        setTimeout(() => ensureVisible(active, 2), 160),
-        setTimeout(() => ensureVisible(active, 3), 320),
-        setTimeout(() => ensureVisible(active, 4), 500)
+        setTimeout(() => ensureVisible(active, 1), 230),
+        setTimeout(() => ensureVisible(active, 2), 340),
+        setTimeout(() => ensureVisible(active, 3), 480),
+        setTimeout(() => ensureVisible(active, 4), 650)
       ];
     }
     function requestVisibilityCheck() {
