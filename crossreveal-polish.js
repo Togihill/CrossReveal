@@ -118,3 +118,40 @@
     back.focus({preventScroll:true});
   });
 })();
+
+/* Keep the mystery rack close to the board on every puzzle page.
+   Move the original controls, preserving their event handlers and saved state. */
+(() => {
+  const byId = id => document.getElementById(id);
+  const grid = byId('grid');
+  const rack = byId('rack');
+  const toggle = byId('clueToggle');
+  const clues = byId('clueList');
+  const mystery = rack && rack.parentElement;
+  const board = grid && grid.parentElement;
+  const instructions = mystery && mystery.querySelector('.hint');
+  if (!board || !mystery || !instructions || !toggle || !clues ||
+      mystery === board || mystery.parentElement === board ||
+      toggle.parentElement !== board || clues.parentElement !== board) return;
+
+  // Keep the active clue directly beneath the crossword. The full clue list
+  // comes after the mystery section, so expanding it cannot move the rack.
+  toggle.before(mystery);
+  mystery.classList.remove('panel');
+  mystery.classList.add('cr-mystery-inline');
+  rack.after(instructions);
+  toggle.setAttribute('aria-controls', 'clueList');
+
+  const style = document.createElement('style');
+  style.textContent = `
+    #game .cr-mystery-inline { padding: 5px 0 8px; }
+    #game .cr-mystery-inline .rack { margin: 6px 0; gap: 3px; }
+    #game .cr-mystery-inline .tile { min-width: 0; flex: 0 1 48px; padding: 0; }
+    #game .cr-mystery-inline .hint { margin: 6px 0 8px; line-height: 1.35; }
+    #game .cr-mystery-inline .message:empty { display: none; }
+    #game .cr-mystery-inline .message:not(:empty) { margin: 6px 0; }
+    #game .cr-mystery-inline .actions { margin-top: 6px; }
+    #game #clueToggle { border-top: 1px solid #dce5f0; border-radius: 0; min-height: 44px; }
+  `;
+  document.head.append(style);
+})();
