@@ -74,12 +74,13 @@
     let visibilityRequested = false;
     let keyboardOpen = false;
     let lastBarHeight = 0;
+    let fallbackInput = null;
     // Auto-advancing between letters should not trigger Safari's own focus scrolling.
     for (const input of grid.querySelectorAll('input')) {
       const focus = input.focus.bind(input);
       input.focus = function(options) {
         const previous = document.activeElement;
-        if (keyboardOpen && previous && previous.matches('input') && grid.contains(previous)) {
+        if (previous && previous !== input && previous.matches('input') && grid.contains(previous)) {
           focus({...options, preventScroll:true});
         } else focus(options);
       };
@@ -87,7 +88,7 @@
     // Use the bar's actual painted position as the reference: Safari may
     // report visual viewport offsets in a different coordinate space from
     // getBoundingClientRect() while the keyboard is panning the page.
-    function positionBar(active) {
+    function positionBar(active, allowTop = false) {
       const pageTop = vv.pageTop;
       const height = bar.offsetHeight;
       const bottomDock = pageTop + vv.height - height - 6;
@@ -107,8 +108,11 @@
       const topDockBottom = viewportTop + 6 + height;
       const overlapsBottom = cell.bottom > bottom - 6 && cell.top < viewportBottom;
       const canDockTop = cell.top >= topDockBottom + cellHeight + 8 && cell.bottom <= viewportBottom - 4;
-      bar.style.top = (overlapsBottom && canDockTop ? topDock : bottomDock) + 'px';
-      return {top: viewportTop + 8, bottom: bottom - 8};
+      const useTop = (allowTop || fallbackInput === active) && overlapsBottom && canDockTop;
+      fallbackInput = useTop ? active : null;
+      bar.style.top = (useTop ? topDock : bottomDock) + 'px';
+      return useTop ? {top:topDockBottom + 8, bottom:viewportBottom - 8} :
+        {top:viewportTop + 8, bottom:bottom - 8};
     }
     // A short, interruptible ease keeps the next few rows in view without
     // the abrupt jump of the correction paths. Re-measure afterward; iOS
@@ -146,17 +150,17 @@
     function ensureVisible(expected, attempt = 0) {
       const active = document.activeElement;
       if (!keyboardOpen || active !== expected || !grid.contains(active)) return;
-      const {top,bottom} = positionBar(active);
+      const {top,bottom} = positionBar(active, attempt >= 3);
       const cell = active.getBoundingClientRect();
       const cellHeight = cell.bottom - cell.top;
       const room = bottom - top;
       if (cellHeight <= 0 || room < cellHeight) return;
-      const margin = Math.max(0, Math.min(Math.max(30, cellHeight * 1.6), (room - cellHeight) / 2));
+      const margin = Math.max(0, Math.min(6, (room - cellHeight) / 2));
       let delta = 0;
       // Recenter rather than placing the next square immediately against
       // the bar, so subsequent letters and existing crossings are visible.
       const center = (top + bottom - cellHeight) / 2;
-      if (cell.bottom > bottom - margin + 2 || cell.top < top + margin - 2) delta = cell.top - center;
+      if (cell.bottom > bottom - margin || cell.top < top + margin) delta = cell.top - center;
       if (Math.abs(delta) < 2) return;
       if (attempt === 3 && typeof active.scrollIntoView === 'function') {
         active.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
@@ -164,7 +168,7 @@
         document.scrollingElement.scrollTop += Math.round(delta);
       } else if (attempt === 0) animateScroll(active, delta);
       else window.scrollBy(0, Math.round(delta));
-      if (document.activeElement === active) positionBar(active);
+      if (document.activeElement === active) positionBar(active, attempt >= 3);
     }
     function cancelVisibilityChecks() {
       if (scrollAnimation !== null) cancelAnimationFrame(scrollAnimation);
@@ -196,6 +200,7 @@
         bar.style.display = 'none';
         spacer.style.display = 'none';
         lastFocused = null;
+        fallbackInput = null;
         keyboardOpen = false;
         cancelVisibilityChecks();
         visibilityRequested = false;

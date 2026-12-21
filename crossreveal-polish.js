@@ -230,3 +230,113 @@
     });
   }
 })();
+
+/* Spoiler-free share card: the actual crossword silhouette, not its answers.
+   No personal statistics or game state are read or modified. */
+(() => {
+  const grid = document.getElementById('grid');
+  const share = document.getElementById('share');
+  const finish = document.getElementById('finish');
+  if (!grid || !share || !finish) return;
+  const status = document.getElementById('shareStatus');
+  const playURL = 'https://togihill.github.io/CrossReveal/';
+  const filename = location.pathname.split('/').pop() || 'index.html';
+  const date = /^daily-(\d{4}-\d{2}-\d{2})\.html$/.exec(filename);
+  const practice = /^practice-easy-(\d+)\.html$/.exec(filename);
+  const archive = /^puzzle(\d+)\.html$/.exec(filename);
+  // Daily #1 is the first published daily, 2026-11-27; UTC arithmetic
+  // gives the same serial everywhere, even across daylight saving changes.
+  const serial = date ? Math.round((Date.parse(date[1]+'T00:00:00Z') -
+    Date.UTC(2026,10,27))/86400000) + 1 : null;
+  const title = serial > 0 ? 'CrossReveal #' + serial :
+    practice ? 'CrossReveal · Practice #' + Number(practice[1]) :
+    'CrossReveal · Archive #' + Number(archive ? archive[1] : 1);
+  const heading = document.querySelector('#game .top b')?.textContent || '';
+  const difficulty = /\b(Easy|Medium|Hard)\b/.exec(heading)?.[1] ||
+    (practice || !date ? 'Easy' : '');
+  const summary = (difficulty ? difficulty+' · ' : '')+'Connection revealed!';
+  // Only read coordinates and tile classes; never read input values,
+  // clues, answer text or assistance counts. Trim the empty outside edges.
+  function pattern() {
+    const cells = [...grid.children].filter(el => el.querySelector('input')).map(el => {
+      const [r,c] = el.dataset.key.split(',').map(Number);
+      return {r,c,gold:el.classList.contains('gold')};
+    });
+    if (!cells.length) throw Error('No crossword tiles');
+    const r0=Math.min(...cells.map(e=>e.r)), c0=Math.min(...cells.map(e=>e.c));
+    const rows=Array.from({length:Math.max(...cells.map(e=>e.r))-r0+1},()=>
+      Array(Math.max(...cells.map(e=>e.c))-c0+1).fill('.'));
+    for (const e of cells) rows[e.r-r0][e.c-c0]=e.gold?'G':'B';
+    return rows;
+  }
+  function textResult(rows) {
+    // Equal-width emoji placeholders retain the crossword's geometry
+    // in plain text when a sharing destination cannot accept images.
+    return [title,...rows.map(row=>row.map(ch=>({G:'🟨',B:'🟦','.':'⬜'})[ch]).join('')),
+      summary,playURL].join('\n');
+  }
+  function imageResult(rows) {
+    const canvas = document.createElement('canvas');
+    const w=720, gap=6, margin=56, maxBoard=430;
+    const cols=rows[0].length, n=rows.length;
+    const tile=Math.min(42,Math.floor((maxBoard-gap*(Math.max(cols,n)-1))/Math.max(cols,n)));
+    const bw=cols*tile+(cols-1)*gap,bh=n*tile+(n-1)*gap;
+    canvas.width=w;canvas.height=margin+80+bh+82+margin;
+    const ctx=canvas.getContext('2d');
+    if(!ctx) throw Error('Image rendering unavailable');
+    ctx.fillStyle='#ffffff';ctx.fillRect(0,0,w,canvas.height);
+    ctx.fillStyle='#172a45';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.font='700 40px system-ui, sans-serif';ctx.fillText(title,w/2,margin+16,w-60);
+    const x0=(w-bw)/2, y0=margin+80;
+    rows.forEach((row,r)=>row.forEach((ch,c)=>{
+      if(ch==='.')return;
+      const x=x0+c*(tile+gap), y=y0+r*(tile+gap);
+      ctx.fillStyle=ch==='G'?'#EBC15F':'#244B80';
+      ctx.beginPath();
+      if(typeof ctx.roundRect==='function')ctx.roundRect(x,y,tile,tile,Math.min(5,tile/4));
+      else ctx.rect(x,y,tile,tile);
+      ctx.fill();
+    }));
+    ctx.font='600 27px system-ui, sans-serif';ctx.fillStyle='#172a45';
+    ctx.fillText(summary,w/2,y0+bh+48,w-60);
+    // Encoding synchronously keeps the original button-tap activation
+    // available for the native sharing sheet.
+    const binary=atob(canvas.toDataURL('image/png').split(',')[1]);
+    const bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));
+    return new File([bytes],'crossreveal-'+(serial>0?serial:practice?'practice-'+Number(practice[1]):'archive-'+Number(archive?archive[1]:1))+'.png',{type:'image/png'});
+  }
+  async function copy(text) {
+    if(navigator.clipboard?.writeText){
+      try{await navigator.clipboard.writeText(text);return true}catch{}
+    }
+    // Older webviews may not provide the asynchronous clipboard API.
+    const box=document.createElement('textarea');
+    box.value=text;box.style.cssText='position:fixed;left:0;top:0;opacity:0;pointer-events:none';
+    document.body.append(box);box.select();
+    try{return document.execCommand('copy')}catch{return false}finally{box.remove()}
+  }
+  share.onclick=async()=>{
+    if(getComputedStyle(finish).display==='none')return;
+    if(status)status.textContent='';
+    try{
+      const rows=pattern(), text=textResult(rows);
+      if(typeof navigator.share==='function'){
+        let filePayload;
+        try{
+          if(typeof navigator.canShare==='function'){
+            const file=imageResult(rows);
+            const payload={files:[file],text:playURL};
+            if(navigator.canShare(payload))filePayload=payload;
+          }
+        }catch{/* text remains available */}
+        if(filePayload){
+          try{await navigator.share(filePayload);return}
+          catch(e){if(e.name==='AbortError')return;/* try text/copy instead */}
+        }
+        try{await navigator.share({text});return}
+        catch(e){if(e.name==='AbortError')return}
+      }
+      if(status)status.textContent=await copy(text)?'Copied!':'Sharing unavailable on this device.';
+    }catch(e){if(status&&e.name!=='AbortError')status.textContent='Sharing unavailable on this device.'}
+  };
+})();

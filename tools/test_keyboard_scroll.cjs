@@ -1,10 +1,10 @@
 const vm=require('vm'),fs=require('fs'),assert=require('assert/strict');
 const code=fs.readFileSync(__dirname+'/../keyboard-clue.js','utf8');
-function scenario({reduced=false,blocked=false,manual=false,retarget=false}={}){
+function scenario({reduced=false,blocked=false,manual=false,retarget=false,initialTop=310,stationary=false}={}){
  let time=0,seq=0,scroll=0,bar,active,step=0,refused=blocked,scrolls=[],frames=new Map(),timers=new Map(),listeners={},clue={textContent:'1 Down: Example'};
  const on=(n,fn)=>{(listeners[n]??=[]).push(fn)},emit=n=>(listeners[n]||[]).forEach(fn=>fn());
  const input=top=>({matches:()=>true,focus(){},getBoundingClientRect:()=>({top:top-scroll,bottom:top-scroll+30}),scrollIntoView(){scroll=top-160;}});
- active=input(310);let other=input(470);
+ active=input(initialTop);let other=input(470);
  const grid={contains:e=>e===active||e===other,querySelectorAll:()=>[active,other],addEventListener:(n,f)=>on('grid'+n,f)};
  const vv={height:844,width:390,scale:1,get pageTop(){return scroll},pageLeft:0,addEventListener:(n,f)=>on('v'+n,f)};
  const el=()=>({style:{},append(){},setAttribute(){},offsetHeight:42,offsetWidth:374,getBoundingClientRect(){let top=(parseFloat(this.style.top)||0)-scroll;return {top,bottom:top+42}}});
@@ -20,8 +20,9 @@ function scenario({reduced=false,blocked=false,manual=false,retarget=false}={}){
  else for(let t=32;t<800;t+=16)tick(t);
  const cell=document.activeElement.getBoundingClientRect(),barRect=bar.getBoundingClientRect();
  assert(cell.top>=0 && cell.bottom<=barRect.top-4,JSON.stringify({cell,barRect,scrolls}));
+ if(stationary){assert.equal(scrolls.length,0,'visible square must not scroll');assert.equal(scroll,0);return}
  if(!reduced&&!retarget&&!blocked){assert(scrolls.length>1,'expected eased steps');assert(Math.max(...scrolls.map(Math.abs))<Math.abs(scroll),'not a single jump')}
  if(reduced)assert.equal(scrolls.length,1);
 }
-for(const opts of [{},{reduced:true},{blocked:true},{manual:true},{retarget:true}])scenario(opts);
-console.log('Viewport mock passed: eased scroll, reduced motion, blocked-scroll recovery, manual swipe cancellation, and active-square changes.');
+for(const opts of [{},{reduced:true},{blocked:true},{manual:true},{retarget:true},{initialTop:290,stationary:true}])scenario(opts);
+console.log('Viewport mock passed: eased scroll, reduced motion, blocked-scroll recovery, manual swipe cancellation, active-square changes, and visible-square stability.');
