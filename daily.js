@@ -20,7 +20,7 @@ function read(){
   for(const suffix of suffixes){
    const saved=get(stem+suffix+'-save'), completed=get(stem+suffix+'-completed');
    if(completed){result=completed;break}
-   if(saved?.done===true){result={elapsed:saved.elapsed,hints:saved.legacy?null:saved.hintCount??null,reveals:saved.legacy?null:Object.keys(saved.revealed||{}).length};break}
+   if(saved?.done===true){result={elapsed:saved.elapsed,hints:saved.legacy?null:saved.hintCount??null,reveals:saved.legacy?null:Object.keys(saved.revealed||{}).length,crosswordChecks:saved.crosswordChecks||0};break}
   }
   if(result){h[date]=result;changed=true}
  }
@@ -103,15 +103,17 @@ window.CRDaily={day,record,stats};window.addEventListener('pageshow',render);doc
     let restingHeight = window.innerHeight;
     let lastFocused = null;
     let scrollTimers = [];
+    let scrollAnimation = null;
     let visibilityRequested = false;
     let keyboardOpen = false;
     let lastBarHeight = 0;
+    let fallbackInput = null;
     // Auto-advancing between letters should not trigger Safari's own focus scrolling.
     for (const input of grid.querySelectorAll('input')) {
       const focus = input.focus.bind(input);
       input.focus = function(options) {
         const previous = document.activeElement;
-        if (keyboardOpen && previous && previous.matches('input') && grid.contains(previous)) {
+        if (previous && previous !== input && previous.matches('input') && grid.contains(previous)) {
           focus({...options, preventScroll:true});
         } else focus(options);
       };
@@ -119,7 +121,7 @@ window.CRDaily={day,record,stats};window.addEventListener('pageshow',render);doc
     // Use the bar's actual painted position as the reference: Safari may
     // report visual viewport offsets in a different coordinate space from
     // getBoundingClientRect() while the keyboard is panning the page.
-    function positionBar(active) {
+    function positionBar(active, allowTop = false) {
       const pageTop = vv.pageTop;
       const height = bar.offsetHeight;
       const bottomDock = pageTop + vv.height - height - 6;
@@ -139,8 +141,41 @@ window.CRDaily={day,record,stats};window.addEventListener('pageshow',render);doc
       const topDockBottom = viewportTop + 6 + height;
       const overlapsBottom = cell.bottom > bottom - 6 && cell.top < viewportBottom;
       const canDockTop = cell.top >= topDockBottom + cellHeight + 8 && cell.bottom <= viewportBottom - 4;
-      bar.style.top = (overlapsBottom && canDockTop ? topDock : bottomDock) + 'px';
-      return {top: viewportTop + 8, bottom: bottom - 8};
+      const useTop = (allowTop || fallbackInput === active) && overlapsBottom && canDockTop;
+      fallbackInput = useTop ? active : null;
+      bar.style.top = (useTop ? topDock : bottomDock) + 'px';
+      return useTop ? {top:topDockBottom + 8, bottom:viewportBottom - 8} :
+        {top:viewportTop + 8, bottom:bottom - 8};
+    }
+    // A short, interruptible ease keeps the next few rows in view without
+    // the abrupt jump of the correction paths. Re-measure afterward; iOS
+    // can ignore scrolling while its software keyboard is still settling.
+    function animateScroll(active, delta) {
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduce || Math.abs(delta) < 8) {
+        window.scrollBy(0, Math.round(delta));
+        return;
+      }
+      const duration = Math.min(200, 120 + Math.abs(delta) * 0.25);
+      const start = performance.now();
+      let travelled = 0;
+      function frame(now) {
+        if (!keyboardOpen || document.activeElement !== active) {
+          scrollAnimation = null;
+          return;
+        }
+        const t = Math.min(1, Math.max(0, (now - start) / duration));
+        const desired = Math.round(delta * (1 - (1 - t) ** 3));
+        const step = desired - travelled;
+        if (step) {
+          window.scrollBy(0, step);
+          travelled += step;
+        }
+        positionBar(active);
+        if (t < 1) scrollAnimation = requestAnimationFrame(frame);
+        else scrollAnimation = null;
+      }
+      scrollAnimation = requestAnimationFrame(frame);
     }
     // Keep the next selected square and the preceding row in sight before
     // the player types. Measure again after each attempt, including when
@@ -148,26 +183,29 @@ window.CRDaily={day,record,stats};window.addEventListener('pageshow',render);doc
     function ensureVisible(expected, attempt = 0) {
       const active = document.activeElement;
       if (!keyboardOpen || active !== expected || !grid.contains(active)) return;
-      const {top,bottom} = positionBar(active);
+      const {top,bottom} = positionBar(active, attempt >= 3);
       const cell = active.getBoundingClientRect();
       const cellHeight = cell.bottom - cell.top;
       const room = bottom - top;
       if (cellHeight <= 0 || room < cellHeight) return;
-      const margin = Math.max(0, Math.min(Math.max(30, cellHeight * 1.6), (room - cellHeight) / 2));
+      const margin = Math.max(0, Math.min(6, (room - cellHeight) / 2));
       let delta = 0;
       // Recenter rather than placing the next square immediately against
       // the bar, so subsequent letters and existing crossings are visible.
       const center = (top + bottom - cellHeight) / 2;
-      if (cell.bottom > bottom - margin + 2 || cell.top < top + margin - 2) delta = cell.top - center;
+      if (cell.bottom > bottom - margin || cell.top < top + margin) delta = cell.top - center;
       if (Math.abs(delta) < 2) return;
       if (attempt === 3 && typeof active.scrollIntoView === 'function') {
         active.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
       } else if (attempt === 2 && document.scrollingElement) {
         document.scrollingElement.scrollTop += Math.round(delta);
-      } else window.scrollBy(0, Math.round(delta));
-      if (document.activeElement === active) positionBar(active);
+      } else if (attempt === 0) animateScroll(active, delta);
+      else window.scrollBy(0, Math.round(delta));
+      if (document.activeElement === active) positionBar(active, attempt >= 3);
     }
     function cancelVisibilityChecks() {
+      if (scrollAnimation !== null) cancelAnimationFrame(scrollAnimation);
+      scrollAnimation = null;
       scrollTimers.forEach(clearTimeout);
       scrollTimers = [];
     }
@@ -175,10 +213,10 @@ window.CRDaily={day,record,stats};window.addEventListener('pageshow',render);doc
       cancelVisibilityChecks();
       ensureVisible(active);
       scrollTimers = [
-        setTimeout(() => ensureVisible(active, 1), 60),
-        setTimeout(() => ensureVisible(active, 2), 160),
-        setTimeout(() => ensureVisible(active, 3), 320),
-        setTimeout(() => ensureVisible(active, 4), 500)
+        setTimeout(() => ensureVisible(active, 1), 230),
+        setTimeout(() => ensureVisible(active, 2), 340),
+        setTimeout(() => ensureVisible(active, 3), 480),
+        setTimeout(() => ensureVisible(active, 4), 650)
       ];
     }
     function requestVisibilityCheck() {
@@ -195,6 +233,7 @@ window.CRDaily={day,record,stats};window.addEventListener('pageshow',render);doc
         bar.style.display = 'none';
         spacer.style.display = 'none';
         lastFocused = null;
+        fallbackInput = null;
         keyboardOpen = false;
         cancelVisibilityChecks();
         visibilityRequested = false;
