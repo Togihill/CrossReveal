@@ -1,7 +1,7 @@
 """Run offline production safety tests with python -m unittest discover -s tools."""
 import datetime as dt
 import unittest
-from reserve import audit, reserve, level, signatures, render, banks
+from reserve import audit, reserve, level, signatures, render, banks, scramble_order
 from puzzle_factory import validate, generate
 
 class ProductionTests(unittest.TestCase):
@@ -22,6 +22,27 @@ class ProductionTests(unittest.TestCase):
         with self.assertRaises(ValueError): validate(e,['0,0','0,1','0,1'],'CAR')
         with self.assertRaises(ValueError): validate(e+[dict(w='DOG',cl='Pet',r=9,c=9,d='A')])
         with self.assertRaises(ValueError): validate([e[0],dict(e[1],w='DOG')])
+    def test_scramble_quality(self):
+        import random
+        from collections import Counter
+        for b in banks():
+            target=b['target']
+            n=len(target)
+            forbidden={word[i:]+word[:i] for word in (target,target[::-1]) for i in range(n)}
+            for seed in range(30):
+                random.seed(seed)
+                letters=list(target); random.shuffle(letters)
+                order=scramble_order(letters,target)
+                scrambled=''.join(letters[i] for i in order)
+                self.assertEqual(sorted(order),list(range(n)))
+                self.assertEqual(Counter(scrambled),Counter(target))
+                self.assertNotIn(scrambled,forbidden)
+                self.assertGreaterEqual(sum(a!=b for a,b in zip(scrambled,target)),(n+1)//2)
+        # These have no acceptable anagram, so terminate instead of hanging.
+        for target in ('AAA','ABA','ABC'):
+            with self.assertRaises(RuntimeError): scramble_order(target,target)
+        with self.assertRaises(ValueError): scramble_order('ABCD','ABCE')
+
     def test_rendered_candidate(self):
         import random
         b=next(b for b in banks() if b['target']=='KITTEN')
@@ -31,5 +52,12 @@ class ProductionTests(unittest.TestCase):
         self.assertIn('crossreveal-daily-2027-01-12-save',s)
         self.assertIn("CRDaily.record('2027-01-12',",s)
         self.assertNotIn('2027-01-04',s)
+        import re, json
+        order=json.loads(re.search(r'let current=0,order=(\[.*?\])',s).group(1))
+        grid=validate(p['entries'],p['marks'],p['target'])
+        scrambled=''.join(grid[tuple(map(int,p['marks'][i].split(',')))] for i in order)
+        target=p['target']
+        self.assertNotIn(scrambled,{w[i:]+w[:i] for w in (target,target[::-1]) for i in range(len(w))})
+        self.assertGreaterEqual(sum(a!=b for a,b in zip(scrambled,target)),(len(target)+1)//2)
 
 if __name__=='__main__': unittest.main()
