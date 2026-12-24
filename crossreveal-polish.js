@@ -231,6 +231,61 @@
   }
 })();
 
+/* Distinguish the optional crossword-check hint from ordinary selection. */
+(() => {
+  const grid = document.getElementById('grid');
+  const clue = document.getElementById('activeClue');
+  const list = document.getElementById('clueList');
+  const check = document.getElementById('checkCrossword');
+  if (!grid || !clue || typeof check?.onclick !== 'function') return;
+  const suffix = ' · Check this word';
+  const selected = () => [...grid.children].filter(cell => cell.classList.contains('active'));
+  let marked = null;
+  function clear() {
+    if (!marked) return;
+    marked = null;
+    grid.classList.toggle('cr-check-word', false);
+    clue.classList.toggle('cr-check-word-clue', false);
+    list?.classList.toggle('cr-check-word-list', false);
+    if (clue.textContent.endsWith(suffix)) clue.textContent = clue.textContent.slice(0, -suffix.length);
+  }
+  const original = check.onclick;
+  check.onclick = function (...args) {
+    clear();
+    const result = original.apply(this, args);
+    const cells = selected();
+    if (cells.length && clue.textContent.endsWith(suffix)) {
+      marked = cells;
+      grid.classList.add('cr-check-word');
+      clue.classList.add('cr-check-word-clue');
+      list?.classList.add('cr-check-word-list');
+    }
+    return result;
+  };
+  // Leaving the entry or starting a new check clears only this visual hint.
+  // Keep the word marked while editing it, without checking individual letters.
+  const observer = new MutationObserver(() => {
+    if (!marked) return;
+    const cells = selected();
+    if (cells.length !== marked.length || cells.some((cell, i) => cell !== marked[i])) {
+      clear();
+    } else if (!clue.textContent.endsWith(suffix)) {
+      clue.textContent += suffix;
+    }
+  });
+  observer.observe(grid, {subtree:true, attributes:true, attributeFilter:['class'], childList:true});
+  observer.observe(clue, {childList:true, characterData:true, subtree:true});
+  for (const id of ['check', 'hint', 'again']) {
+    const button = document.getElementById(id);
+    if (typeof button?.onclick !== 'function') continue;
+    const handler = button.onclick;
+    button.onclick = function (...args) {
+      clear();
+      return handler.apply(this, args);
+    };
+  }
+})();
+
 /* Spoiler-free share card: the actual crossword silhouette, not its answers.
    No personal statistics or game state are read or modified. */
 (() => {

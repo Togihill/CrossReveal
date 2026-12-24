@@ -60,6 +60,25 @@ def reserve(today, schedule, sigs, errors):
         if row[1] is not None: gaps.append((date,'recycled assignment')); continue
         valid.append(date)
     return valid,gaps
+def scramble_order(letters, target):
+    """Generate a well-mixed initial rack, without changing the gold cells."""
+    n=len(target)
+    if collections.Counter(letters)!=collections.Counter(target):
+        raise ValueError('Mystery letters do not match target')
+    # Reject any cyclic rotation of the word or its reversal. Also require
+    # at least half the positions to differ from the answer.
+    forbidden={word[i:]+word[:i] for word in (target,target[::-1]) for i in range(n)}
+    minimum=max(2,(n+1)//2)
+    order=list(range(n))
+    for _ in range(256):
+        random.shuffle(order)
+        scrambled=''.join(letters[i] for i in order)
+        if scrambled not in forbidden and sum(a!=b for a,b in zip(scrambled,target))>=minimum:
+            return order
+    # Never loop forever on a very short or repetitive target. The reserve
+    # preparer can try a different curated bank rather than publish it.
+    raise RuntimeError('No sufficiently mixed mystery-word rack')
+
 def render(date, difficulty, bank, candidate):
     # Keep the established game logic, storage and keyboard UI intact.
     s=(ROOT/'daily-2027-01-04.html').read_text()
@@ -68,8 +87,9 @@ def render(date, difficulty, bank, candidate):
     s=re.sub(r'^const data=.*;$','const data='+json.dumps(candidate['entries'],ensure_ascii=False,separators=(',',':'))+';',s,flags=re.M)
     s=re.sub(r'^const marks=.*?target=[\'"][A-Z]+[\'"]',lambda _: 'const marks='+json.dumps(candidate['marks'])+",target='"+candidate['target']+"'",s,flags=re.M)
     n=len(candidate['marks'])
-    order=list(range(n)); random.shuffle(order)
-    while ''.join(validate(candidate['entries'])[tuple(map(int,candidate['marks'][i].split(',')))] for i in order)==candidate['target']: random.shuffle(order)
+    grid=validate(candidate['entries'],candidate['marks'],candidate['target'])
+    letters=''.join(grid[tuple(map(int,k.split(',')))] for k in candidate['marks'])
+    order=scramble_order(letters,candidate['target'])
     s=re.sub(r'let current=0,order=\[.*?\]', 'let current=0,order='+json.dumps(order),s)
     s=s.replace('r<9;',f"r<{candidate['rows']};").replace('c<8;',f"c<{candidate['cols']};")
     s=s.replace('grid-template-columns:repeat(8,',f"grid-template-columns:repeat({candidate['cols']},")
@@ -103,7 +123,8 @@ def prepare(today, raw, schedule, sigs, errors, gaps):
             except RuntimeError: continue
             sig=signatures(candidate['entries'],candidate['target'])
             if any(any(a==b for a,b in zip(sig,v)) for v in sigs.values()): continue
-            staged[name]=render(date,difficulty,bank,candidate)
+            try: staged[name]=render(date,difficulty,bank,candidate)
+            except RuntimeError: continue
             sigs[name]=sig; bydate[date]=[date,None,difficulty]; break
         else:
             print(f'No unused curated bank for {date}; stopping in chronological order')
