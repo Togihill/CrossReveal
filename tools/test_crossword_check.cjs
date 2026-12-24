@@ -1,5 +1,8 @@
 const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('assert/strict');
 const dir=path.join(__dirname,'..');
+const polish=fs.readFileSync(path.join(dir,'crossreveal-polish.js'),'utf8');
+const hintCode=polish.slice(polish.indexOf('/* Distinguish the optional crossword-check hint'),polish.indexOf('/* Spoiler-free share card:'));
+assert(hintCode.includes('MutationObserver'));
 for(const file of fs.readdirSync(dir).filter(f=>f.endsWith('.html'))){
  const html=fs.readFileSync(path.join(dir,file),'utf8');const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
  for(const script of scripts)new vm.Script(script);
@@ -27,14 +30,16 @@ for(const file of fs.readdirSync(dir).filter(f=>f.endsWith('.html'))){
  const wrongKey=Object.keys(solution).find(k=>!marks.includes(k))||Object.keys(solution)[0];
  const wrong=solution[wrongKey]==='Z'?'X':'Z';
  function boot(seed){
-  db.set(key,JSON.stringify(seed));let els={};
+  db.set(key,JSON.stringify(seed));let els={},observers=[];
   doc={body:new E('body'),activeElement:null,hidden:false,getElementById:id=>els[id],createElement:tag=>new E(tag),querySelectorAll:s=>s==='.cell'?els.grid.children:s==='.clue'?[...els.across.children,...els.down.children]:[],addEventListener(){}};
   doc.activeElement=doc.body;
   for(const id of [...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]))els[id]=new E(id==='checkCrossword'?'button':'div');
   els.checkCrossword.hidden=true;
   els.game.style.display='none';els.finish.style.display='none';
-  const context={document:doc,window:{addEventListener(){},matchMedia(){return {matches:false}}},localStorage:{getItem:k=>db.get(k)||null,setItem:(k,v)=>db.set(k,v),removeItem:k=>db.delete(k)},location:{search:'?play=1'},URLSearchParams,setInterval(){},CRDaily:{day:()=>'2027-01-31',record:(date,result)=>records.push(result)}};
+  const context={MutationObserver:class{constructor(cb){observers.push(cb)} observe(){}},document:doc,window:{addEventListener(){},matchMedia(){return {matches:false}}},localStorage:{getItem:k=>db.get(k)||null,setItem:(k,v)=>db.set(k,v),removeItem:k=>db.delete(k)},location:{search:'?play=1'},URLSearchParams,setInterval(){},CRDaily:{day:()=>'2027-01-31',record:(date,result)=>records.push(result)}};
   vm.runInNewContext(script,context);
+  vm.runInNewContext(hintCode,context);
+  els.flushHints=()=>observers.forEach(cb=>cb());
   return els;
  }
  function getCell(els,k){return els.grid.children.find(c=>c.dataset.key===k).children.find(c=>c.tagName==='input')}
@@ -43,11 +48,22 @@ for(const file of fs.readdirSync(dir).filter(f=>f.endsWith('.html'))){
  let els=boot({...initial,values:{...initial.values,[emptyKey]:''}});
  els.check.onclick();assert(els.checkCrossword.hidden);assert.match(els.message.textContent,/Fill in every/);assert.equal(JSON.parse(db.get(key)).crosswordChecks,undefined);
  els=boot(initial);els.check.onclick();assert(!els.checkCrossword.hidden);assert.match(els.message.textContent,/another look/);
- els.checkCrossword.onclick();assert(els.checkCrossword.hidden);
+ assert(!els.grid.classList.contains('cr-check-word'));
+ els.checkCrossword.onclick();els.flushHints();assert(els.checkCrossword.hidden);
  const saved=JSON.parse(db.get(key));assert.deepEqual(saved.values,initial.values);assert.equal(saved.crosswordChecks,1);assert.equal(saved.hintCount,2);
  const selected=els.grid.children.filter(c=>c.classList.contains('active')).map(c=>c.dataset.key);
  assert(selected.length>1&&selected.includes(wrongKey));assert.match(els.activeClue.textContent,/Check this word/);
  assert.equal(els.finish.style.display,'none');assert.equal(records.length,0);
+ assert(els.grid.classList.contains('cr-check-word'));assert(els.activeClue.classList.contains('cr-check-word-clue'));
+ assert(els.clueList.classList.contains('cr-check-word-list'));
+ els.activeClue.onclick();els.flushHints();
+ assert(els.grid.classList.contains('cr-check-word'));assert.match(els.activeClue.textContent,/Check this word$/);
+ const other=[...els.across.children,...els.down.children].find(el=>!el.classList.contains('selected'));
+ other.onclick();els.flushHints();
+ assert(!els.grid.classList.contains('cr-check-word'));assert(!els.activeClue.classList.contains('cr-check-word-clue'));
+ assert(!els.clueList.classList.contains('cr-check-word-list'));assert(!els.activeClue.textContent.includes('Check this word'));
+ els.check.onclick();els.checkCrossword.onclick();els.flushHints();assert(els.grid.classList.contains('cr-check-word'));
+ els.check.onclick();els.flushHints();assert(!els.grid.classList.contains('cr-check-word'));
  els=boot(saved);const cell=getCell(els,wrongKey);cell.value=solution[wrongKey];cell.listeners.input();els.check.onclick();
  assert.equal(els.finish.style.display,'block');const result=JSON.parse(db.get(resultKey));assert.equal(result.crosswordChecks,1);
  assert.equal(result.hints,2);assert.match(els.assistance.textContent,/Crossword checks: 1/);
@@ -57,4 +73,4 @@ for(const file of fs.readdirSync(dir).filter(f=>f.endsWith('.html'))){
  db.delete(resultKey);els=boot({...initial,values:solution,done:true});assert(!els.assistance.textContent.includes('Crossword checks'));
  assert.equal(JSON.parse(db.get(resultKey)).crosswordChecks,0);
 }
-console.log('74 puzzles passed: partial board, optional word-level hint, no revealed letters, persistence, completion, daily records and old saves.');
+console.log('74 puzzles passed: partial board, optional word-level hint, distinct styling and selection reset, no revealed letters, persistence, completion, daily records and old saves.');

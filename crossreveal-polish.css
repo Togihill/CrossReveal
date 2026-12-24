@@ -32,3 +32,23 @@ button.primary { background:linear-gradient(145deg,#357ccf,#2055a0); border-colo
 .cr-review-clues summary { cursor:pointer; color:#2168bc; font-weight:650; padding:6px 0; }
 .cr-review-clues .clues { margin-top:8px; }
 .cr-review-clue { padding:7px 0; font-size:13px; line-height:1.35; }
+
+/* Optional word-level check: coral outlines stand apart from blue selection.
+   Gold squares keep their gold fill; insets do not change board geometry. */
+#grid.cr-check-word .cell.active:not(.gold) input {
+  background:linear-gradient(155deg,#fff5ee,#ffd3c7 78%,#f2b2a2);
+}
+#grid.cr-check-word .cell.active input {
+  box-shadow:inset 0 0 0 2px #ab342c,inset 0 -3px 0 #ab342c,0 0 3px #ffae9777;
+}
+#grid.cr-check-word .cell.active input:focus {
+  outline:2px solid #74231e; outline-offset:-4px;
+}
+#activeClue.cr-check-word-clue, #clueList.cr-check-word-list .clue.selected {
+  background:#fff0e9; color:#70271e; box-shadow:inset 0 0 0 2px #ab342c;
+}
+body:has(#grid.cr-check-word) #crKeyboardClue {
+  background:#fff0e9!important; color:#70271e!important;
+  border-color:#ab342c!important;
+  box-shadow:inset 0 0 0 1px #ab342c,0 2px 8px #172a4522!important;
+}
