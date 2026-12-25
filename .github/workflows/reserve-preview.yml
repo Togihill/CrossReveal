@@ -1,21 +1,33 @@
-name: CrossReveal reserve preview
+name: CrossReveal reserve preparation
 on:
   push:
+    branches: [main]
     paths:
       - '.github/workflows/reserve-preview.yml'
-      - 'tools/word_banks.txt'
+      - 'tools/**'
+      - 'daily.js'
+  schedule:
+    - cron: '17 20 * * *'
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: crossreveal-reserve-prepare
+  cancel-in-progress: false
 jobs:
-  preview:
+  prepare:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
-          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -23,26 +35,52 @@ jobs:
         run: |
           python3 tools/reserve.py
           python3 -m unittest discover -s tools
-      - name: Prepare locally without publishing
+      - name: Prepare and validate future-only changes
         run: |
           python3 tools/reserve.py --prepare
+          python3 tools/reserve_guard.py
           python3 -m unittest discover -s tools
-          python3 tools/reserve.py
-          git status --short
-      - name: Review candidate content
+      - name: Stage verified batch on an isolated branch
+        id: stage
         run: |
-          python3 - <<'PY'
-          import sys, subprocess
-          sys.path.insert(0,'tools')
-          from reserve import read_puzzle, ROOT
-          for name in subprocess.check_output(['git','ls-files','--others','--exclude-standard'],text=True).splitlines():
-              if name.startswith('daily-') and name.endswith('.html'):
-                  e,m,t,r,c,s=read_puzzle(ROOT/name)
-                  print(name,t,[(x['w'],x['cl']) for x in e])
-          PY
-      - name: Verify current live reserve
-        continue-on-error: true
+          set -euo pipefail
+          BASE=$(git rev-parse HEAD)
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = "$BASE"
+          python3 tools/reserve_guard.py "$BASE"
+          if git diff --quiet -- daily.js; then
+            echo "No eligible batch to publish; see reserve audit."
+            exit 0
+          fi
+          git add -- daily.js 'daily-*.html'
+          git config user.name "CrossReveal reserve bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Prepare validated CrossReveal daily reserve"
+          python3 tools/reserve_guard.py "$BASE"
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = "$BASE"
+          BRANCH="reserve-ready/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git push origin "HEAD:refs/heads/$BRANCH"
+          echo "RESERVE_CANDIDATE base=$BASE sha=$(git rev-parse HEAD) branch=$BRANCH"
+  verify-current-live:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify deployed schedule and all available fresh reserve pages
         run: |
-          git restore daily.js
-          git clean -f -- 'daily-*.html'
-          python3 tools/reserve.py --verify-live
+          for attempt in $(seq 1 12); do
+            if python3 tools/reserve.py --verify-live-partial; then exit 0; fi
+            echo "Waiting for deployment, attempt $attempt of 12"
+            sleep 30
+          done
+          exit 1

@@ -118,6 +118,11 @@ def prepare(today, raw, schedule, sigs, errors, gaps):
             raise RuntimeError(f'Manual review needed for existing {date}: {reason}')
         for bank in banks():
             if bank['level']!=difficulty or any(bank['target']==v[2] for v in sigs.values()): continue
+            low,high={'Easy':(5,6),'Medium':(7,8),'Hard':(8,10)}[difficulty]
+            if not low<=len(bank['target'])<=high: continue
+            # Do not reveal the mystery word in a crossword clue or answer.
+            target_pattern=r'\b'+re.escape(bank['target'])+r'\b'
+            if any(x['w']==bank['target'] or re.search(target_pattern,x['cl'],re.I) for x in bank['entries']): continue
             random.seed(date+bank['target'])
             try: candidate=generate(bank,attempts=30)
             except RuntimeError: continue
@@ -142,7 +147,7 @@ def prepare(today, raw, schedule, sigs, errors, gaps):
     print(f'Prepared {len(staged)} dates; reserve {len(valid)}/30; remaining {remaining}')
     return list(staged)
 
-def verify_live():
+def verify_live(require_full=True):
     import urllib.request
     from urllib.parse import quote
     today=dt.datetime.now(ZoneInfo('America/Chicago')).date()
@@ -153,7 +158,8 @@ def verify_live():
         with urllib.request.urlopen(url,timeout=15) as response:
             if response.read()!=(ROOT/name).read_bytes(): raise RuntimeError('Deployment mismatch: '+name)
     print(f'Deployed schedule and {len(valid)} future puzzle files byte-for-byte verified')
-    if gaps: raise RuntimeError('Incomplete reserve: '+str(gaps))
+    if gaps and require_full: raise RuntimeError('Incomplete reserve: '+str(gaps))
+    if gaps: print(f'Coverage incomplete: {len(valid)}/30 valid future dates')
 
 if __name__=='__main__':
     today=dt.datetime.now(ZoneInfo('America/Chicago')).date()
@@ -165,3 +171,4 @@ if __name__=='__main__':
 
     if '--prepare' in sys.argv: prepare(today,raw,schedule,sigs,errors,gaps)
     if '--verify-live' in sys.argv: verify_live()
+    if '--verify-live-partial' in sys.argv: verify_live(require_full=False)
