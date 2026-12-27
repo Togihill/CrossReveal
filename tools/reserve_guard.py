@@ -14,6 +14,12 @@ def unpack_schedule(raw):
     rows=json.loads(m.group(1))
     assert [r[0] for r in rows]==sorted(set(r[0] for r in rows)), 'Unsorted/duplicate schedule dates'
     return {r[0]:r for r in rows},raw[:m.start(1)]+raw[m.end(1):]
+def validate_assignment(row, date, target):
+    assert isinstance(row, list) and len(row)==4 and row[:3]==[date,None,level(dt.date.fromisoformat(date))], 'Invalid schedule assignment'
+    theme=row[3]
+    assert isinstance(theme,str) and theme.strip(), 'Missing public theme'
+    assert target not in re.sub(r'[^A-Z]','',theme.upper()), 'Public theme reveals mystery word'
+
 def check(base='HEAD'):
     today=dt.datetime.now(ZoneInfo('America/Chicago')).date()
     changes=set(git('diff','--name-only',base).splitlines())|set(git('ls-files','--others','--exclude-standard').splitlines())
@@ -39,7 +45,6 @@ def check(base='HEAD'):
     assert {d for d in after if before.get(d)!=after[d]}==set(changed_dates), 'Schedule/file mismatch'
     old_files=set(git('ls-tree','-r','--name-only',base).splitlines())
     for d in changed_dates:
-        assert after[d]==[d,None,level(dt.date.fromisoformat(d))], 'Invalid schedule assignment'
         if d in before:
             assert before[d][1] is not None or 'daily-'+d+'.html' not in old_files, 'Fresh date would be overwritten'
         elif 'daily-'+d+'.html' in old_files:
@@ -48,6 +53,8 @@ def check(base='HEAD'):
     valid,gaps=reserve(today,schedule,sigs,errors)
     assert not errors, f'Structural issues: {errors}'
     assert set(changed_dates)<=set(valid), 'New dates did not pass full-repository validation'
+    for d in changed_dates:
+        validate_assignment(after[d],d,sigs['daily-'+d+'.html'][2])
     # A late run must not skip an earlier unresolved date to publish a later one.
     assert not gaps or min(d for d,_ in gaps)>max(changed_dates), 'Nonchronological batch'
     print(f'Validated future-only change: {changed_dates}; reserve {len(valid)}/30')
@@ -56,3 +63,4 @@ def check(base='HEAD'):
 if __name__=='__main__':
     import sys
     check(sys.argv[1] if len(sys.argv)>1 else 'HEAD')
+
