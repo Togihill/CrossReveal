@@ -6,11 +6,16 @@ from puzzle_factory import validate, generate
 
 class ProductionTests(unittest.TestCase):
     def test_audit(self):
-        _,schedule,_,sigs,errors=audit()
+        _,schedule,records,sigs,errors=audit()
         dates=[x[0] for x in schedule]
         self.assertEqual(dates,sorted(set(dates)))
-        for d,n,label in schedule:
+        for d,n,label,theme in schedule:
             self.assertEqual(label,level(dt.date.fromisoformat(d)))
+            self.assertTrue(theme.strip())
+            name=f'daily-{d}.html'
+            if name in records:
+                import re
+                self.assertNotIn(records[name][2],re.sub(r'[^A-Z]','',theme.upper()))
         valid,gaps=reserve(dt.date(2026,12,12),schedule,sigs,errors)
         self.assertEqual(len(valid)+len(gaps),30)
         # Check that historical anomalies are not treated as future replacement requests.

@@ -101,9 +101,12 @@ def render(date, difficulty, bank, candidate):
 def banks():
     for line in (ROOT/'tools/word_banks.txt').read_text().splitlines():
         if not line.strip(): continue
-        difficulty,target,hint,words=line.split('|',3)
+        difficulty,target,hint,words,theme=line.split('|',4)
+        theme=theme.strip()
+        if not theme or target in re.sub(r'[^A-Z]','',theme.upper()):
+            raise ValueError('Missing or revealing public theme in word bank')
         entries=[dict(zip(('w','cl'),v.split(':',1))) for v in words.split(';')]
-        yield {'level':difficulty,'target':target,'hint':hint,'entries':entries,'count':{'Easy':8,'Medium':11,'Hard':15}[difficulty]}
+        yield {'level':difficulty,'target':target,'hint':hint,'theme':theme,'entries':entries,'count':{'Easy':8,'Medium':11,'Hard':15}[difficulty]}
 
 def prepare(today, raw, schedule, sigs, errors, gaps):
     if not gaps: return []
@@ -130,7 +133,7 @@ def prepare(today, raw, schedule, sigs, errors, gaps):
             if any(any(a==b for a,b in zip(sig,v)) for v in sigs.values()): continue
             try: staged[name]=render(date,difficulty,bank,candidate)
             except RuntimeError: continue
-            sigs[name]=sig; bydate[date]=[date,None,difficulty]; break
+            sigs[name]=sig; bydate[date]=[date,None,difficulty,bank['theme']]; break
         else:
             print(f'No unused curated bank for {date}; stopping in chronological order')
             break
