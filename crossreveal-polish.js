@@ -309,6 +309,14 @@
   const heading = document.querySelector('#game .top b')?.textContent || '';
   const difficulty = /\b(Easy|Medium|Hard)\b/.exec(heading)?.[1] ||
     (practice || !date ? 'Easy' : '');
+  // Use the puzzle's own rating on the results screen, including saved wins.
+  const finishTime = document.getElementById('finishTime');
+  if (difficulty && finishTime && !document.getElementById('cr-finish-difficulty')) {
+    const level = document.createElement('p');
+    level.id = 'cr-finish-difficulty';
+    level.textContent = 'Difficulty: ' + difficulty;
+    finishTime.before(level);
+  }
   const summary = (difficulty ? difficulty+' · ' : '')+'Connection revealed!';
   // Only read coordinates and tile classes; never read input values,
   // clues, answer text or assistance counts. Trim the empty outside edges.
