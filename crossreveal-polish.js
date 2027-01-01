@@ -156,6 +156,20 @@
   document.head.append(style);
 })();
 
+/* Explain the three progressive mystery-word hints without changing play. */
+(() => {
+  const hint = document.getElementById('hint');
+  const actions = hint?.closest('.actions');
+  if (!actions || document.getElementById('cr-hint-help')) return;
+  const help = document.createElement('p');
+  help.id = 'cr-hint-help';
+  help.className = 'small';
+  help.style.cssText = 'text-align:center;margin:6px 0 0;line-height:1.35';
+  help.textContent = 'Tap Hint up to 3 times for more clues.';
+  actions.after(help);
+  hint.setAttribute('aria-describedby', [hint.getAttribute('aria-describedby'), help.id].filter(Boolean).join(' '));
+})();
+
 /* Original CrossReveal pictograms, drawn from its sapphire-and-gold tiles.
    Decorative only: leave the wording, game state and share text unchanged. */
 (() => {
